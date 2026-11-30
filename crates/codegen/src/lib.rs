@@ -12,7 +12,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
-use ozpb_domain::{domains, Hash32};
+use ozpb_domain::{domains, policy_errors, Hash32};
 use ozpb_policy_spec::{
     Constraint, PolicyRef, PredicateKind, RuleSpec, SignerSpec, StateSpec, ValidatedSpec,
 };
@@ -871,62 +871,62 @@ fn emit_lib(rule: &RenderRule, hash: &Hash32, meta: &str) -> (String, String) {
     for (variant, code, doc) in [
         (
             "ZeroSigners",
-            1,
+            policy_errors::ZERO_SIGNERS,
             "No signer authenticated this authorization. The account defers signer validation \
              to its policies, so an empty set has to be refused here.",
         ),
         (
             "PredicateUnsatisfied",
-            2,
+            policy_errors::PREDICATE_UNSATISFIED,
             "The authenticated signers do not satisfy the rule's signer predicate.",
         ),
         (
             "SignerSetDiverged",
-            3,
+            policy_errors::SIGNER_SET_DIVERGED,
             "The context rule's live signer set is no longer the one compiled in, so the grant \
              a reader approved is not the grant being exercised.",
         ),
         (
             "TargetMismatch",
-            4,
+            policy_errors::TARGET_MISMATCH,
             "The invoked contract is not the one this policy is scoped to.",
         ),
         (
             "FunctionNotAllowed",
-            5,
+            policy_errors::FUNCTION_NOT_ALLOWED,
             "The invoked function is not one of the allowed calls, or the authorization is not \
              a contract invocation at all.",
         ),
         (
             "NoTupleMatched",
-            6,
+            policy_errors::NO_TUPLE_MATCHED,
             "The arguments satisfy no allowed call tuple: arity, a constraint, or both.",
         ),
         (
             "CallCountExceeded",
-            7,
+            policy_errors::CALL_COUNT_EXCEEDED,
             "This installation has used every call its cap allows. The count never resets \
              within an installation.",
         ),
         (
             "MissingState",
-            8,
+            policy_errors::MISSING_STATE,
             "State this policy owns for the (smart account, context rule) is absent. Missing \
              state denies rather than reading as zero.",
         ),
         (
             "RuleExpired",
-            9,
+            policy_errors::RULE_EXPIRED,
             "The ledger is past the rule's validity window.",
         ),
         (
             "AlreadyInstalled",
-            10,
+            policy_errors::ALREADY_INSTALLED,
             "The policy is already installed for this (smart account, context rule).",
         ),
         (
             "NotInstalled",
-            11,
+            policy_errors::NOT_INSTALLED,
             "The policy is not installed for this (smart account, context rule).",
         ),
     ] {
@@ -1865,6 +1865,44 @@ mod tests {
             .map(|(_, body)| body)
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// The generated `PolicyError` enum is `ozpb_domain::policy_errors::ALL`: the same names, in
+    /// the same order, with the same codes. Every decoder outside this crate reads a refusal
+    /// through that table, so an enum that drifted from it would be read as a different reason.
+    #[test]
+    fn the_emitted_error_enum_is_the_shared_table() {
+        let generated = generate(
+            &ozpb_synthesizer::fixtures::golden_spec(),
+            0,
+            &Pins::default(),
+        )
+        .unwrap();
+        let source = emitted_rust(&generated);
+        let body = source
+            .split_once("pub enum PolicyError {\n")
+            .expect("the enum is emitted")
+            .1
+            .split_once("\n}\n")
+            .expect("the enum is closed")
+            .0;
+        let declared: Vec<(String, u32)> = body
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("///"))
+            .map(|line| {
+                let (name, code) = line
+                    .trim()
+                    .trim_end_matches(',')
+                    .split_once(" = ")
+                    .expect("a `Variant = code,` line");
+                (name.to_string(), code.parse().expect("a decimal code"))
+            })
+            .collect();
+        let table: Vec<(String, u32)> = ozpb_domain::policy_errors::ALL
+            .iter()
+            .map(|(name, code)| (name.to_string(), *code))
+            .collect();
+        assert_eq!(declared, table);
     }
 
     /// The emitted Rust files in path order, as `(path, contents)`.

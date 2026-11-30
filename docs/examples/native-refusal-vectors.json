@@ -1,5 +1,18 @@
 {
   "schema": 1,
+  "policy_errors": {
+    "ZeroSigners": 1,
+    "PredicateUnsatisfied": 2,
+    "SignerSetDiverged": 3,
+    "TargetMismatch": 4,
+    "FunctionNotAllowed": 5,
+    "NoTupleMatched": 6,
+    "CallCountExceeded": 7,
+    "MissingState": 8,
+    "RuleExpired": 9,
+    "AlreadyInstalled": 10,
+    "NotInstalled": 11
+  },
   "classes": [
     "original",
     "different_contract",

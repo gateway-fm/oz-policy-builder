@@ -51,6 +51,7 @@ import { addContextRuleArgs, contractCall, i128, policyDenial, signForSmartAccou
 import { ownerSigner } from './owner.mjs';
 import { parseJsonExact } from './raw-json.mjs';
 import * as rpc from './rpc.mjs';
+import { POLICY_ERRORS } from '../../wallet/shared/policy-errors.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -72,7 +73,8 @@ const EXPECTED_RULE_ID = 1;
 const SIGNATURE_LEDGERS = 12;
 /** `HelperError` in contracts/atomic-live-helper/src/lib.rs. */
 export const HELPER_ERROR_CODES = Array.from({ length: 9 }, (_, i) => 7001 + i);
-const POLICY_NO_TUPLE_MATCHED = 6;
+/** The candidate policy's refusal of the adjacent amount: the generated policy's `NoTupleMatched`. */
+const POLICY_NO_TUPLE_MATCHED = POLICY_ERRORS.NoTupleMatched;
 
 export function expectedHelperHash(source) {
   const found = [...source.matchAll(/const EXPECTED_HELPER_HASH: &str =\s*"([0-9a-f]{64})";/g)];

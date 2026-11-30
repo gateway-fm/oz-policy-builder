@@ -79,7 +79,8 @@ export interface RawLiveSimulation {
   readonly restorePreamble?: unknown;
 }
 export const HELPER_ERROR_CODES: readonly number[];
-export const POLICY_NO_TUPLE_MATCHED: 6;
+/** `POLICY_ERRORS.NoTupleMatched` (shared/policy-errors.mjs). */
+export const POLICY_NO_TUPLE_MATCHED: number;
 export function liveCase(intent: unknown): LiveCase;
 export function helperCall(intent: unknown): xdr.InvokeContractArgs;
 export function transferCall(intent: unknown): xdr.InvokeContractArgs;
