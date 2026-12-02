@@ -10,7 +10,7 @@ import test from 'node:test';
 
 import { exportEvidence } from './evidence.mjs';
 import { finishRun, startRun } from './run-provenance.mjs';
-import { POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
+import { POLICY_ERRORS, POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SCRIPT = fileURLToPath(new URL('./evidence.mjs', import.meta.url));
@@ -1651,7 +1651,8 @@ function withAccountReports(t) {
         source_network_id: network, execution_network_id: 'cd'.repeat(32), policy_address: e.policy_address,
         policy_code_hash: wasmHash, cases: Array.from({ length: 6 }, (_, j) => ({ class: j ? 'arg_equality' : 'original',
           expected_permit: j === 0, permitted: j === 0, agree: true, state_unchanged: j > 0,
-          refused_by: j ? 'policy' : null, refusal_code: j ? 6 : null, label: SENTINEL })) } } : {}) })),
+          refused_by: j ? 'policy' : null, refusal_code: j ? POLICY_ERRORS.NoTupleMatched : null,
+          label: SENTINEL })) } } : {}) })),
     acceptance: { required_reverted_denials: 5, original_permitted: true, meets_minimum: true }, private_note: SENTINEL }));
   const save = () => {
     writeFileSync(join(dir, 'account-dry-runs.json'), JSON.stringify(summary));
