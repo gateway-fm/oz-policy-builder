@@ -12,7 +12,7 @@ fn mainnet() -> ozpb_domain::NetworkId {
 }
 
 fn signed_mainnet_snapshot() -> ozpb_registry::SignedSnapshot {
-    let snapshot = ozpb_registry::dev::account_advisory_successor(mainnet()).unwrap();
+    let snapshot = ozpb_registry::dev::scope_v2_template_successor(mainnet()).unwrap();
     ozpb_registry::sign_snapshot(&ozpb_registry::dev::dev_signing_key(), snapshot).unwrap()
 }
 

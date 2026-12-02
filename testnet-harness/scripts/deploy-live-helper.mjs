@@ -23,7 +23,7 @@
 //      ledgers out — and runs one enforce-mode simulation of `install_and_transfer` per case:
 //      the recorded 1,000,000 stroops (`target:original:0`) must succeed with exactly that amount
 //      moved, the candidate rule returned and the candidate's counter used once; one stroop more
-//      (`target:argument-denial:0`) must fail with the policy's `NoTupleMatched` (#6) raised by
+//      (`target:argument-denial:0`) must fail with the policy's `NoTupleMatched` (#3905) raised by
 //      the policy contract inside the account's authentication. A helper refusal (7001–7009) or
 //      an account error is a failed case, never a denial. Nothing is submitted for either case;
 //   5. once every case signature has expired, reads back that the account's native balance is

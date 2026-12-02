@@ -113,7 +113,7 @@ export OZPB_REGISTRY_MIN_VERSION=<persisted-anti-rollback-floor>
 ozpb synthesize --bundle rec.json --selected-authorizer <C…> \
   --account account.json --signed-registry registry.signed.json \
   --registry-roots registry-roots.json \
-  --decisions decisions.json --template-family policy-templates/scope@1 > syn.json
+  --decisions decisions.json --template-family policy-templates/scope@2 > syn.json
 
 # 3. inspect layer-1 reference evidence over the constraint-derived suite.
 # This is offline evidence, not the full four-layer dry run or proof of all possible calls.
@@ -604,7 +604,15 @@ the tests guide you (TDD: add the failing test first):
 
 Adding a new *template family* or reviewed prebuilt hash also means a
 `crates/registry` capability entry (a prebuilt keyed by its reviewed wasm hash, a template by
-its family name) so validation can prove what it enforces — an address or claimed kind is never sufficient. A new constraint kind must
+its family name) so validation can prove what it enforces — an address or claimed kind is never sufficient.
+A new family is what any behavioural change to the emitter needs, the policy's error codes
+included: `policy-templates/scope@2` is `scope@1`'s templates with `PolicyError` moved from 1–11
+to 3900–3910, registered by development version 8 (`dev::scope_v2_template_successor`).
+`ozpb_codegen::EMITTED_FAMILY` names the one family the generator emits; a spec naming any other
+is refused by `generate`, by synthesis and by recognition, and `DEFAULT_TEMPLATE_FAMILY` is held
+equal to it. The codes live once, in `ozpb_domain::policy_errors`;
+`docs/examples/native-refusal-vectors.json` carries them, and its family, for the JavaScript
+readers (`wallet/shared/policy-errors.mjs`). A new constraint kind must
 also be declared in its template family's registry entry (`constraint_kinds`): synthesis refuses
 a spec that uses a kind the family does not declare. Published development versions keep the
 vocabulary they were signed with (`dev::CONSTRAINT_KINDS_V1_TO_V6`), so the kind arrives in a

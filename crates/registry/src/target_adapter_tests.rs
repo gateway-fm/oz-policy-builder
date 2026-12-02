@@ -47,7 +47,7 @@ fn dev_registry(version: u64) -> Registry {
 #[test]
 fn dev_registry_resolves_soroswap_router_adapter_for_pinned_hash() {
     let router = target_adapters::SOROSWAP_ROUTER_TESTNET_WASM;
-    assert_eq!(dev::SIGNED_EXAMPLE_VERSION, 7);
+    assert_eq!(dev::SIGNED_EXAMPLE_VERSION, 8);
     let current = dev_registry(dev::SIGNED_EXAMPLE_VERSION);
     assert_eq!(
         current.resolve_target_adapter(&router).unwrap(),
@@ -350,4 +350,69 @@ fn v7_extends_v6_and_declares_the_range_kind() {
             .unwrap(),
         Some(target_adapters::soroswap_router_v2())
     );
+}
+
+/// Version 7 as it was published, byte for byte, before version 8 replaced the committed example.
+/// Version 8 extends it and changes the template entries only: it registers
+/// `policy-templates/scope@2`, the family the generator emits — the scope@1 templates with their
+/// refusal codes moved to 3900-3910 — and keeps scope@1 listed, marked superseded and not emitted.
+#[test]
+fn v8_extends_v7_and_registers_the_emitted_family() {
+    let text = include_str!("published-v7.signed.json");
+    let network = NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
+    let old: SignedSnapshot = serde_json::from_str(text).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&dev::dev_trust_files(network, 7).unwrap().0)
+            .unwrap(),
+        serde_json::from_str::<serde_json::Value>(text).unwrap()
+    );
+    let v8 = dev::scope_v2_template_successor(network).unwrap();
+    assert_eq!(v8.version, 8);
+    assert_eq!(
+        v8.previous_root,
+        Some(snapshot_root(&old.snapshot).unwrap())
+    );
+    let new = sign_snapshot(&dev::dev_signing_key(), v8.clone()).unwrap();
+    let mut registry = Registry::with_pinned_roots(RootPolicy {
+        threshold: 1,
+        keys: BTreeMap::from([("legacy".into(), dev::dev_root_verifying_bytes())]),
+    })
+    .unwrap();
+    registry.load(&old).unwrap();
+    assert!(matches!(
+        registry.resolve_template("policy-templates/scope@2"),
+        Err(RegistryError::UnknownTemplate(_))
+    ));
+    registry.load(&new).unwrap();
+    let scope2 = registry
+        .resolve_template("policy-templates/scope@2")
+        .unwrap()
+        .clone();
+    let scope1 = registry
+        .resolve_template("policy-templates/scope@1")
+        .unwrap()
+        .clone();
+    // The same capability algebra under the new family's own schema identifier.
+    assert_eq!(scope2.constraint_kinds, scope1.constraint_kinds);
+    assert_eq!(scope2.signer_predicates, scope1.signer_predicates);
+    assert_eq!(
+        scope2.capability_schema,
+        sha256(b"policy-templates/scope@2:capability-algebra")
+    );
+    assert_eq!(scope2.review_reference, dev::SCOPE_V2_TEMPLATE_REVIEW);
+    assert_eq!(scope1.review_reference, dev::SCOPE_V1_SUPERSEDED_REVIEW);
+    for text in [&scope2.review_reference, &scope1.review_reference] {
+        assert!(
+            text.contains("not a review") && !text.contains("audited"),
+            "{text}"
+        );
+    }
+    assert!(scope1.review_reference.contains("not emitted"));
+    // Nothing else changes: version 7 with the two template entries is version 8.
+    let mut rebuilt = old.snapshot.clone();
+    rebuilt.version = 8;
+    rebuilt.log_index = 8;
+    rebuilt.previous_root = v8.previous_root;
+    rebuilt.templates = v8.templates.clone();
+    assert_eq!(rebuilt, v8);
 }

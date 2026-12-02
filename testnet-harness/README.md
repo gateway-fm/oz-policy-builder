@@ -41,14 +41,19 @@ The default native-transfer run, on fresh throwaway keys:
    The policy's own `install` runs inside that call. The script reads back `is_installed`.
 5. **permit/deny**: the delegate makes the account call the native SAC's `transfer`.
    - The exact recorded transfer is permitted once.
-   - One stroop more is refused with the policy's `NoTupleMatched` (#6).
-   - Another recipient is refused with #6.
-   - The exact transfer a second time is refused with `CallCountExceeded` (#7).
+   - One stroop more is refused with the policy's `NoTupleMatched` (#3905).
+   - Another recipient is refused with #3905.
+   - The exact transfer a second time is refused with `CallCountExceeded` (#3906).
+
+   The codes are those of template family `policy-templates/scope@2`, read from
+   `wallet/shared/policy-errors.mjs`. Runs recorded before that family, against
+   `policy-templates/scope@1` policies, show 6 and 7 for the same refusals; the exporter refuses
+   a run whose spec names that family rather than reading it with the current codes.
 6. **observe/revoke** reads the installed grant and its account/policy code pins, then has
    the owner sign removal of exactly that rule. It verifies the pinned account's removal
    event, checks that the rule is absent and separately observes policy cleanup. A final
    delegate attempt must fail with the account's `ContextRuleNotFound` (#3000). The already
-   exhausted policy's #7 does not satisfy that control. The earlier installation record is
+   exhausted policy's #3906 does not satisfy that control. The earlier installation record is
    retained alongside the removal journal.
 
 Every address, transaction hash and outcome goes into `runs/<timestamp>-<pid>/run.json`, which
@@ -360,8 +365,9 @@ retains both. Neither these offline controls nor the executable flow is a new li
 - the account's authentication failed;
 - the policy contract itself raised that code.
 
-The same number from another contract does not count. The native SAC's #6, for example, is
-`AccountMissingError`. The passkey's negative control,
+The same number from another contract does not count: a policy code sits in 3900–3999, the block
+OpenZeppelin's stellar-contracts leaves to every smart-account policy built outside it, so another
+contract may raise it for another reason. The passkey's negative control,
 `invoke.mjs --signer owner --rule 0 --wrong-challenge yes --expect deny:3114`, counts the code only
 when the WebAuthn verifier contract raised it.
 
@@ -400,8 +406,9 @@ before any delegated call. It replays the spec's own layer-1 suite against the i
   `invoke.mjs`:
   - the account's `UnvalidatedContext` (3002) for another contract;
   - the account's `UnauthorizedSigner` (3016) for an unrecognized signer;
-  - otherwise the first policy in the live rule's own order that refuses: generated `#1`, `#5`
-    or `#6`, or W2's spending policy `3223` or `3221`.
+  - otherwise the first policy in the live rule's own order that refuses: generated `#3900`
+    (`ZeroSigners`), `#3904` (`FunctionNotAllowed`) or `#3905` (`NoTupleMatched`), or W2's
+    spending policy `3223` or `3221`.
 - A permit or any other attribution fails the run, and the failure cleanup removes the grant.
 
 The account's `DelegatedSignerIsContextContract` (3017, account 0.7.3) cannot arise here: the
@@ -413,7 +420,10 @@ that `smart_account` record. They are kept as derived, not moved to the 0.7.3 pi
 recordings they came from are not committed, and version 6 would synthesize W3 through the
 version-2 router adapter rather than either committed shape. The replay tests read only their
 rules; the account pin `derived-denials.mjs` enforces is the run's (`account_code_hash` must be
-the current pin), which the tests set to the 0.7.3 hash.
+the current pin), which the tests set to the 0.7.3 hash. Their generated-policy references were
+moved from `policy-templates/scope@1` to `policy-templates/scope@2`, with that family's capability
+schema, when the generator stopped emitting scope@1, and the suites were re-emitted from the edited
+specs (`ozpb reference-suite --emit-cases`); nothing else in them changed.
 
 The suite's unrecognized signer sorts before any real delegate, so "authorized set plus an
 unrecognized signer" stops at the same account check as "unrecognized signer" alone. That is two
@@ -648,8 +658,9 @@ worker for both `scripts/fixtures/synthetic-protocol-swap-observation.json` and
 claim authorization with an exact reserve-index vector; it is not an RPC recording
 or evidence that the Blend target executed. The two-rule Soroswap fixture started as a
 preserved unsigned simulation of a 0.7.2 account; its account executable and spec were moved
-to the 0.7.3 pin (GHSA-jpg9-m7w4-c7wc), and its spec now names development registry version 7
-(the committed example) and is re-hashed under it, as is the Blend fixture's, but its
+to the 0.7.3 pin (GHSA-jpg9-m7w4-c7wc), and its spec now names development registry version 8
+(the committed example) and template family `policy-templates/scope@2`, and is re-hashed under
+them, as is the Blend fixture's, but its
 `record.recording_hash` and the spec's evidence recording hash are the
 preserved values and no longer derive from the edited bundle, whose schema predates the
 current recorder. Its operator decisions were moved to schema v3, which adds the transfer cap's

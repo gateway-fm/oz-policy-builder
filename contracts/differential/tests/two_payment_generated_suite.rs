@@ -162,7 +162,7 @@ fn run_case(spec: &ValidatedSpec, case: &Case) -> Result<(), soroban_sdk::Error>
     }
 }
 
-const NO_TUPLE_MATCHED: u32 = 6;
+const NO_TUPLE_MATCHED: u32 = 3905;
 
 fn with_args(case: &Case, args: Vec<ArgValue>) -> Case {
     let mut case = case.clone();

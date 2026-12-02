@@ -6800,8 +6800,8 @@
             ]
           },
           "template_family": {
-            "default": "policy-templates/scope@1",
-            "description": "Audited template pack to render from. Defaults to [`DEFAULT_TEMPLATE_FAMILY`], the only\nfamily this milestone registers.",
+            "default": "policy-templates/scope@2",
+            "description": "Template family to render from. Defaults to [`DEFAULT_TEMPLATE_FAMILY`], the only family\nthe generator emits; a request naming any other family is refused.",
             "type": "string"
           }
         },

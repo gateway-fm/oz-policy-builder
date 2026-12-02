@@ -7,6 +7,7 @@ import { WALLET_NETWORKS } from '../shared/networks.mjs';
 import { RawJson, parseJsonExact, requestText } from './raw-json.mjs';
 import { runTool } from './tool.mjs';
 import { checkProposalSpec } from '../shared/proposal.mjs';
+import { POLICY_TEMPLATE_FAMILY } from '../shared/policy-errors.mjs';
 
 const HASH = /^[0-9a-f]{64}$/;
 const FILES = ['Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'rustfmt.toml', 'src/contract.rs', 'src/lib.rs'];
@@ -175,7 +176,7 @@ export class WalletToolchain {
       save(join(directory, 'decisions.json'), JSON.stringify(decisions));
       const synthesis = await this.#call(directory, 'synthesize', ['--bundle', record.file, '--selected-authorizer', account.address,
         '--account', join(directory, 'account.json'), '--signed-registry', join(this.#root, 'registry.signed.json'), ...this.#trustArgs,
-        '--decisions', join(directory, 'decisions.json'), '--template-family', 'policy-templates/scope@1']);
+        '--decisions', join(directory, 'decisions.json'), '--template-family', POLICY_TEMPLATE_FAMILY]);
       const spec = synthesis.spec;
       const rule = spec?.rules?.[0];
       if (!HASH.test(synthesis.spec_hash) || spec?.network_id !== this.#network.networkId || spec.smart_account?.address !== account.address

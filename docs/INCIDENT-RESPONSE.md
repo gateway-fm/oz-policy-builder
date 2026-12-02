@@ -137,7 +137,7 @@ ozpb registry monitor --published docs/examples/registry.signed.json --checkpoin
   --registry-roots docs/examples/registry-roots.json --network "$N" \
   --wasm-hash <account wasm hash> --wasm-hash <owner verifier wasm hash> \
   --wasm-hash <reviewed policy wasm hash> --wasm-hash <adapter-bound target wasm hash> \
-  --template policy-templates/scope@1
+  --template policy-templates/scope@2
 ```
 
 One published file is checked as a head that directly extends your checkpoint, so it verifies

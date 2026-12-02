@@ -230,7 +230,9 @@ test('the pinned account hash is the one crates/domain pins', () => {
 });
 
 // Verbatim lines from a real enforcing simulation on testnet (protocol 29), where the generated
-// policy refused a transfer one stroop over its exact amount. Middle events elided.
+// policy refused a transfer one stroop over its exact amount. Middle events elided. That policy was
+// of template family policy-templates/scope@1, whose NoTupleMatched is 6; `policyDenial` returns the
+// code the policy raised and does not interpret it, so the recorded code stays as recorded.
 const ACCOUNT = 'CCABK6EOMBG7SU4IRQE5BZED2AAZUN524K676G3II62VX5R4VJHQP25O';
 const POLICY = 'CAC6J6YAMQZIGBE2RJI2FLBK3KRR4DW2C5MQJOMMYKNJEGCM5HYTPFJN';
 const SAC = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
@@ -246,8 +248,7 @@ const REAL_DENIAL = [
 
 test('a denial counts only when the policy itself raised the code inside the account\'s authentication', () => {
   assert.equal(policyDenial(REAL_DENIAL, ACCOUNT, POLICY), 6);
-  // The same code raised by another contract — the SAC's #6 is AccountMissingError — is not a
-  // policy decision.
+  // The same code raised by another contract is not a policy decision.
   assert.equal(policyDenial(REAL_DENIAL.replaceAll(POLICY, SAC), ACCOUNT, POLICY), null);
   // Nor is a policy error outside the account's authentication of this call.
   assert.equal(policyDenial(REAL_DENIAL.split('\n').slice(4).join('\n'), ACCOUNT, POLICY), null);

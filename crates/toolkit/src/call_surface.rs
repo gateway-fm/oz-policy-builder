@@ -625,6 +625,15 @@ pub(crate) fn validate_bindings(
                 },
                 PolicyRecognition::VerifiedGeneratedManifest { build_manifest },
             ) => {
+                // This toolkit cannot reproduce the legacy artifact or read its refusal codes,
+                // whether or not its family remains in the registry.
+                if template_family != ozpb_codegen::EMITTED_FAMILY {
+                    return Err(binding_error(format!(
+                        "generated binding names template family {template_family}; this \
+                         toolkit generates and recognizes only {}",
+                        ozpb_codegen::EMITTED_FAMILY
+                    )));
+                }
                 let template = registry
                     .resolve_template(template_family)
                     .map_err(map_registry_err)?;
@@ -1046,6 +1055,40 @@ mod tests {
         );
     }
 
+    /// The refusal is independent of whether the registry still lists the legacy family.
+    #[test]
+    fn a_generated_binding_of_a_family_no_longer_emitted_is_refused_as_a_binding() {
+        const LEGACY_FAMILY: &str = "policy-templates/scope@1";
+        let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
+        let development = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
+        let mut current_only = development.clone();
+        current_only.templates.remove(LEGACY_FAMILY).unwrap();
+
+        for snapshot in [development, current_only] {
+            let (mut request, mut observation) = fixture();
+            replace_fixture_snapshot(&mut request, &mut observation, snapshot);
+            let mut spec: PolicySpec = serde_json::from_value(request.spec.clone()).unwrap();
+            for policy in &mut spec.rules[0].policies {
+                if let PolicyRef::Generated {
+                    template_family,
+                    capability_schema,
+                    ..
+                } = policy
+                {
+                    *template_family = LEGACY_FAMILY.to_string();
+                    *capability_schema =
+                        ozpb_domain::sha256(b"policy-templates/scope@1:capability-algebra");
+                }
+            }
+            let spec = spec.validate().unwrap();
+            request.binding_set.spec_hash = spec.hash().to_hex();
+            request.spec = serde_json::to_value(spec.spec()).unwrap();
+            let error = check(&request, &observation).unwrap_err();
+            assert_eq!(error.code, EC::EPolicyBindingInvalid, "{error:?}");
+            assert!(error.message.contains(LEGACY_FAMILY), "{}", error.message);
+        }
+    }
+
     /// A generated binding built elsewhere — by the hosted worker in its container, or by another
     /// toolkit revision — is the same artifact when every reproducible manifest field matches.
     /// Its producer record describes that build and is not compared.
@@ -1268,7 +1311,7 @@ mod tests {
         replace_fixture_snapshot(
             &mut request,
             &mut observation,
-            ozpb_registry::dev::account_advisory_successor(network).unwrap(),
+            ozpb_registry::dev::scope_v2_template_successor(network).unwrap(),
         );
         let verdict = passkey_owner(
             &request,
@@ -1312,7 +1355,8 @@ mod tests {
         // A snapshot that does not recognize the WebAuthn verifier: unrecognized code is
         // never an owner verifier.
         let (mut request, mut observation) = fixture();
-        let mut without_verifier = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+        let mut without_verifier =
+            ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
         without_verifier
             .verifiers
             .remove(&ozpb_domain::pinned_upstream::OZ_WEBAUTHN_VERIFIER_WASM.to_hex());
@@ -1402,7 +1446,7 @@ mod tests {
         let (mut request, mut observation) = fixture();
         let build = request.binding_set.bindings[1].observed_wasm_hash.clone();
         let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
-        let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+        let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
         snapshot.revocations.insert(
             format!("policy/{build}"),
             ozpb_registry::Revocation {
@@ -1444,7 +1488,7 @@ mod tests {
         let relabelled = ozpb_domain::sha256(b"other code labelled oz:spending_limit");
         let verdict_with_target_rule_policy = |code: ozpb_domain::Hash32| {
             let (mut request, mut observation) = fixture();
-            let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+            let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
             let reviewed = snapshot.policies[&pinned.to_hex()].clone();
             assert_eq!(reviewed.kind, "oz:spending_limit");
             snapshot.policies.insert(relabelled.to_hex(), reviewed);
@@ -1510,7 +1554,7 @@ mod tests {
         let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
         let verdict_with_revocation = |revoked: Option<&str>| {
             let (mut request, mut observation) = fixture();
-            let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+            let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
             if let Some(kind) = revoked {
                 snapshot.revocations.insert(
                     format!("{kind}/{}", pinned.to_hex()),
@@ -1600,7 +1644,7 @@ mod tests {
         let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
         let pinned = ozpb_domain::pinned_upstream::OZ_SMART_ACCOUNT_WASM;
         let other = ozpb_domain::sha256(b"other account code with the reviewed entry's strings");
-        let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+        let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
         let reviewed = snapshot.accounts[&pinned.to_hex()].clone();
         snapshot.accounts.insert(other.to_hex(), reviewed);
         request.spec["smart_account"]["observed_code_hash"] = serde_json::json!(other.to_hex());
@@ -1645,7 +1689,7 @@ mod tests {
     fn signed_onchain_list_capability_cannot_claim_a_bounded_next_id_verdict() {
         let (mut request, mut observation) = fixture();
         let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
-        let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+        let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
         snapshot
             .accounts
             .get_mut(&observation.account_code_hash)
@@ -1662,10 +1706,10 @@ mod tests {
     fn signed_template_must_declare_the_generated_rules_capabilities() {
         let (mut request, mut observation) = fixture();
         let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
-        let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+        let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
         snapshot
             .templates
-            .get_mut("policy-templates/scope@1")
+            .get_mut("policy-templates/scope@2")
             .unwrap()
             .constraint_kinds
             .retain(|kind| kind != "eq_address");
@@ -1673,7 +1717,7 @@ mod tests {
 
         let error = check(&request, &observation).unwrap_err();
         assert_eq!(error.code, EC::EUnsupportedPattern);
-        assert!(error.message.contains("policy-templates/scope@1"));
+        assert!(error.message.contains("policy-templates/scope@2"));
         assert!(error
             .details
             .iter()
@@ -1682,10 +1726,10 @@ mod tests {
         let (mut request, mut observation) = fixture();
         let spec: PolicySpec = serde_json::from_value(request.spec.clone()).unwrap();
         let predicate = spec.rules[0].authorization.kind.kind_name();
-        let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+        let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
         snapshot
             .templates
-            .get_mut("policy-templates/scope@1")
+            .get_mut("policy-templates/scope@2")
             .unwrap()
             .signer_predicates
             .retain(|kind| kind != predicate);

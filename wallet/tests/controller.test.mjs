@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const caseResults = (denials) => [
   { class: 'original', expectedPermit: true, permitted: true, agree: true },
   ...Array.from({ length: denials }, () => ({ class: 'arg_equality', expectedPermit: false, permitted: false,
-    agree: true, stateUnchanged: true, refusedBy: 'policy', refusalCode: 6 })),
+    agree: true, stateUnchanged: true, refusedBy: 'policy', refusalCode: 3905 })),
 ];
 import { WalletController } from '../overlay/files/src/policy-builder/client/controller.mjs';
 import { LIVE_CONSENT_MIN_LEDGERS, LIVE_RUN_MIN_LEDGERS } from '../shared/live-consent.mjs';

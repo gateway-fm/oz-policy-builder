@@ -1,10 +1,12 @@
 //! `registry/mainnet/v0001.draft.json` is the unsigned genesis custodians would sign for mainnet.
 //!
-//! It is derived, not hand-written: the reviewed entries of development version 7 whose code is
+//! It is derived, not hand-written: the reviewed entries of development version 8 whose code is
 //! identical on every network — the 0.7.3 account with its scan protocol and method inventory,
-//! the ed25519 and WebAuthn verifiers, OpenZeppelin's spending limit and the template pack — as
-//! version 1 of a new chain keyed by the mainnet network ID, keeping the revocation of the 0.7.2
-//! account and dropping both its entry and the testnet-only Soroswap router binding. Its
+//! the ed25519 and WebAuthn verifiers, OpenZeppelin's spending limit and the template family the
+//! generator emits (`policy-templates/scope@2`) — as version 1 of a new chain keyed by the
+//! mainnet network ID, keeping the revocation of the 0.7.2 account and dropping its entry, the
+//! testnet-only Soroswap router binding, and the superseded scope@1 family, which nothing on
+//! mainnet was ever built from. Its
 //! validity interval is a placeholder, and the template pack's review reference is pending text:
 //! the custodians set both before they sign (`registry/mainnet/README.md`).
 //!
@@ -37,7 +39,11 @@ fn path() -> PathBuf {
 }
 
 fn derived() -> RegistrySnapshot {
-    let mut snapshot = dev::range_constraint_successor(mainnet()).unwrap();
+    let mut snapshot = dev::scope_v2_template_successor(mainnet()).unwrap();
+    // Superseded and not emitted: no mainnet policy was ever built from it.
+    snapshot
+        .templates
+        .retain(|family, _| family == dev::SCOPE_V2_FAMILY);
     snapshot.version = 1;
     snapshot.log_index = 1;
     snapshot.previous_root = None;
@@ -111,7 +117,7 @@ fn the_draft_is_a_mainnet_genesis_with_only_cross_network_code() {
     );
     assert_eq!(
         draft.templates.keys().collect::<Vec<_>>(),
-        vec!["policy-templates/scope@1"]
+        vec!["policy-templates/scope@2"]
     );
     assert_eq!(
         (draft.valid_from_unix, draft.expires_at_unix),
@@ -156,7 +162,7 @@ fn the_draft_claims_no_audit_and_marks_what_custodians_must_fill_in() {
             "a mainnet entry claims an audit: {reference}"
         );
     }
-    let template = &draft.templates["policy-templates/scope@1"].review_reference;
+    let template = &draft.templates["policy-templates/scope@2"].review_reference;
     assert!(template.starts_with(PENDING), "{template}");
     assert!(
         template.contains("OZ-REVIEW-PACKAGE.md#review-record"),
@@ -197,7 +203,7 @@ fn mainnet_admission_requires_a_resolved_review_even_with_a_quorum_signature() {
 
     draft
         .templates
-        .get_mut("policy-templates/scope@1")
+        .get_mut("policy-templates/scope@2")
         .unwrap()
         .review_reference = "https://example.invalid/synthetic-completed-review".to_string();
     let signed = sign_snapshot_with_roots(&custodians, draft).unwrap();
@@ -220,7 +226,7 @@ fn mainnet_admission_requires_a_resolved_review_even_with_a_quorum_signature() {
         "oz:spending_limit"
     );
     registry
-        .resolve_template("policy-templates/scope@1")
+        .resolve_template("policy-templates/scope@2")
         .unwrap();
     assert!(matches!(
         registry.resolve_account(&pinned_upstream::OZ_SMART_ACCOUNT_0_7_2_WASM),

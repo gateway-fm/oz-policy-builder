@@ -1,5 +1,14 @@
 //! The deny-reason codes of the policies `crates/codegen` generates: the `PolicyError` enum every
-//! generated policy declares, as numbers.
+//! generated policy of template family `policy-templates/scope@2` declares, as numbers.
+//!
+//! They are 3900–3910, the start of the block OpenZeppelin's stellar-contracts leaves to
+//! smart-account policies built outside that repository: its `Architecture.md`, "Error Codes"
+//! (<https://github.com/OpenZeppelin/stellar-contracts/blob/ddc327eb92d63709436da3a8455f641c2d5476c5/Architecture.md#error-codes>,
+//! tag v0.8.0), gives each package of the library a disjoint range, never allocates 3900–3999
+//! itself, and leaves codes below 100 to contract-specific errors. The block is shared by every
+//! third-party policy, not reserved for this project, so a code says which reason only once the
+//! raising contract is known. Family `policy-templates/scope@1` numbered the same reasons 1–11;
+//! no reader here accepts those any more.
 //!
 //! One table for every reader. The emitter declares the enum from it, and the toolkit's dry-run
 //! report and the native worker decode refusals with it; `docs/examples/native-refusal-vectors.json`
@@ -12,27 +21,27 @@
 //! first and reads the code second.
 
 /// No signer authenticated the authorization.
-pub const ZERO_SIGNERS: u32 = 1;
+pub const ZERO_SIGNERS: u32 = 3900;
 /// The authenticated signers do not satisfy the rule's signer predicate.
-pub const PREDICATE_UNSATISFIED: u32 = 2;
+pub const PREDICATE_UNSATISFIED: u32 = 3901;
 /// The context rule's live signer set is not the one compiled in.
-pub const SIGNER_SET_DIVERGED: u32 = 3;
+pub const SIGNER_SET_DIVERGED: u32 = 3902;
 /// The invoked contract is not the policy's target.
-pub const TARGET_MISMATCH: u32 = 4;
+pub const TARGET_MISMATCH: u32 = 3903;
 /// The invoked function is not allowed, or the context is not a contract call.
-pub const FUNCTION_NOT_ALLOWED: u32 = 5;
+pub const FUNCTION_NOT_ALLOWED: u32 = 3904;
 /// The arguments satisfy no allowed call tuple.
-pub const NO_TUPLE_MATCHED: u32 = 6;
+pub const NO_TUPLE_MATCHED: u32 = 3905;
 /// The installation has used every call its cap allows.
-pub const CALL_COUNT_EXCEEDED: u32 = 7;
+pub const CALL_COUNT_EXCEEDED: u32 = 3906;
 /// State the policy owns for the (smart account, context rule) is absent.
-pub const MISSING_STATE: u32 = 8;
+pub const MISSING_STATE: u32 = 3907;
 /// The ledger is past the rule's validity window.
-pub const RULE_EXPIRED: u32 = 9;
+pub const RULE_EXPIRED: u32 = 3908;
 /// The policy is already installed for the (smart account, context rule).
-pub const ALREADY_INSTALLED: u32 = 10;
+pub const ALREADY_INSTALLED: u32 = 3909;
 /// The policy is not installed for the (smart account, context rule).
-pub const NOT_INSTALLED: u32 = 11;
+pub const NOT_INSTALLED: u32 = 3910;
 
 /// Every `PolicyError` variant with its code, in the order the generated enum declares them.
 pub const ALL: [(&str, u32); 11] = [
@@ -68,6 +77,14 @@ mod tests {
         for (name, code) in ALL {
             assert_eq!(map[name].as_u64(), Some(u64::from(code)), "{name}");
         }
+    }
+
+    /// OpenZeppelin's `Architecture.md` leaves 3900–3999 to smart-account policies built outside
+    /// stellar-contracts, and these are such policies: the table starts the block and stays in it.
+    #[test]
+    fn the_codes_sit_in_openzeppelins_third_party_policy_block() {
+        assert_eq!(ALL[0].1, 3900);
+        assert!(ALL.iter().all(|(_, code)| (3900..=3999).contains(code)));
     }
 
     /// One code per reason, declared in one order: a reader decoding a code must not have two

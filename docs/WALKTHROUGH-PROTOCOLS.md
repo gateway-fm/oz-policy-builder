@@ -182,7 +182,7 @@ or whose exact deadline differs from the recorded approved value, or whose route
 Blend pool's hash stays an `evidence_only` observation; it has no adapter.
 
 **The deadline is a fixed approved cutoff.** Adapter v2 preserves its exact recorded `u64`
-value. Raising it by one or using `u64::MAX` must be denied by the router-rule policy (`#6`).
+value. Raising it by one or using `u64::MAX` must be denied by the router-rule policy (`#3905`).
 The router applies its own timestamp check; grant expiry and signature expiry remain separate
 ledger limits. The one-call cap here is a controlled-demo setting, not a requirement that all
 Soroswap grants be single-use. A configured larger cap can permit repeated swaps before the
@@ -218,9 +218,9 @@ permitted in simulation: the router rule's swap with its transfer child signed f
 and the transfer rule's direct transfer. Then every live-realizable deny case is replayed in
 suite order. For the current W3 spec that is twelve cases: seven for the router rule and five for the transfer rule:
 
-- input above the cap, output below the floor, deadline plus one and maximum deadline on the router rule (`#6`);
-- the transfer rule's cap and a stranger recipient (`#6` from the transfer rule's own policy);
-- for each rule, an empty signer set (`#1`), an unrecognized signer and the delegate plus an
+- input above the cap, output below the floor, deadline plus one and maximum deadline on the router rule (`#3905`);
+- the transfer rule's cap and a stranger recipient (`#3905` from the transfer rule's own policy);
+- for each rule, an empty signer set (`#3900`), an unrecognized signer and the delegate plus an
   unrecognized signer (the account's `3016`).
 
 The route mutation replaces a `Vec` with a bool, which the router's argument decoding rejects
@@ -264,21 +264,26 @@ delegate would sign the whole tree. The account decides each one when the router
 to authorize, before it reads the route. The journal and the export mark these invocations
 `signed_without_recording`; every other one is `recorded`.
 
+The policy codes are those of template family `policy-templates/scope@2` (3900–3910); runs
+recorded against `policy-templates/scope@1` policies, including every run cited in this document,
+show the same refusals as 1–11 (`#6` for `#3905`, `#5` for `#3904`, `#1` for `#3900`, `#7` for
+`#3906`).
+
 | Control | Required evidence |
 | --- | --- |
-| Input above the adapter's bound | Router-rule policy refusal `#6`. |
-| Output one below the operator's floor | Router-rule policy refusal `#6`. |
-| Route reordered, extended, truncated | Router-rule policy refusal `#6` for each: `[output, native]`, `[native, output, native]`, `[native]`. |
+| Input above the adapter's bound | Router-rule policy refusal `#3905`. |
+| Output one below the operator's floor | Router-rule policy refusal `#3905`. |
+| Route reordered, extended, truncated | Router-rule policy refusal `#3905` for each: `[output, native]`, `[native, output, native]`, `[native]`. |
 | Foreign recipient | Refused before the account is asked: the host reports the recipient's missing authorization (`Unauthorized function call for address`) and no account authentication failure. The router asks `to`, and only `to`, to authorize and takes the input from it (`SOROSWAP_FOREIGN_RECIPIENT` in `protocol-invoke.mjs`, a contract address derived from a label). |
-| Another router function | `swap_tokens_for_exact_tokens` by the account for the same route, signed for the router rule alone: `FunctionNotAllowed` (`#5`). |
-| Later / maximum deadline | The recorded deadline plus one and the largest `u64` deadline are each denied in simulation by the router rule's policy (`#6`). Neither is submitted. |
+| Another router function | `swap_tokens_for_exact_tokens` by the account for the same route, signed for the router rule alone: `FunctionNotAllowed` (`#3904`). |
+| Later / maximum deadline | The recorded deadline plus one and the largest `u64` deadline are each denied in simulation by the router rule's policy (`#3905`). Neither is submitted. |
 | Wrong signer | The account's `UnauthorizedSigner` (`#3016`). |
-| Empty signer set | Router-rule policy `ZeroSigners` (`#1`). |
+| Empty signer set | Router-rule policy `ZeroSigners` (`#3900`). |
 | Direct transfer to the pair | The transfer rule alone permits it in simulation; this is the disclosed independent authority. |
-| Direct transfer one above the operator's cap | Transfer-rule policy refusal `#6`. |
+| Direct transfer one above the operator's cap | Transfer-rule policy refusal `#3905`. |
 | Delegated swap | Confirmed transaction, nonzero output and matching balance increase. |
-| Repeat swap | Router-rule policy `CallCountExceeded` (`#7`). |
-| Direct transfer after the swap | Transfer-rule policy `CallCountExceeded` (`#7`): the swap's transfer context spent its one call. |
+| Repeat swap | Router-rule policy `CallCountExceeded` (`#3906`). |
+| Direct transfer after the swap | Transfer-rule policy `CallCountExceeded` (`#3906`): the swap's transfer context spent its one call. |
 | Expired rule | After the ledger passes the grant expiry, the account's `UnvalidatedContext` (`#3002`); expiry is checked before any policy runs, so the spent count cannot mask it. |
 | Removal | Owner-signed removal of each rule through the owner rule, event, absent readback and policy cleanup. |
 | After removal | The account's `ContextRuleNotFound` (`#3000`). |
@@ -322,16 +327,16 @@ The pipeline, bundle installation and controls accept `blend_claim`: the exact
 testnet USDC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`), and ID 3 is its
 bToken (supply) ID, `1 * 2 + 1`. The pool, its code, the claimed ID, the BLND token and the
 backstop are pinned in `protocol-calls.mjs`. Its controls are a changed reserve list and a
-foreign recipient (`NoTupleMatched`, `#6` from the generated policy), another pool function
-(`FunctionNotAllowed`, `#5`: the policy checks the function name before any argument), the
+foreign recipient (`NoTupleMatched`, `#3905` from the generated policy), another pool function
+(`FunctionNotAllowed`, `#3904`: the policy checks the function name before any argument), the
 signer controls, one
 delegated claim after an explicit 1–120 ledger accrual wait, the count cap, expiry, removal and
 the post-removal denial. The derived-denial step replays five cases of the W1 suite:
 
-- a stranger `to` (`#6`);
-- an empty signer set (`#1`);
+- a stranger `to` (`#3905`);
+- an empty signer set (`#3900`);
 - an unrecognized signer and the delegate plus an unrecognized signer (`3016`);
-- the suite's absent function, realized as the pool's `submit` (`#5`), which the
+- the suite's absent function, realized as the pool's `submit` (`#3904`), which the
   `pool_function` control already observed live.
 
 That is exactly the minimum, and only two of the five reach the policy's argument or function

@@ -81,9 +81,11 @@ spec. An end at the type's own limit is no end: the generated check leaves that 
   decisions document that widens the same argument (contract, function and index) more than once
   is refused with an `E_INVALID_DECISION` finding naming it, rather than applying one bound and
   dropping the others.
-- A range needs development registry version 7 or later, whose template entry declares
-  `range_i128`; under an older snapshot synthesis refuses it (`E_UNSUPPORTED_PATTERN`, naming the
-  kind).
+- A range needs a template entry that declares `range_i128`. The entry of
+  `policy-templates/scope@2`, the family synthesis renders, does in development registry version 8
+  and later; under an entry without it synthesis refuses the range (`E_UNSUPPORTED_PATTERN`,
+  naming the kind), and a snapshot older than version 8 has no scope@2 entry at all
+  (`E_UNREGISTERED_TEMPLATE`).
 
 ## Composing the reviewed spending limit
 

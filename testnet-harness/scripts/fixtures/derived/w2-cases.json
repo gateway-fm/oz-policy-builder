@@ -1,7 +1,7 @@
 {
   "format": "ozpb-reference-suite-cases/v1",
-  "spec_hash": "256a3e96e4c8424813277f71b8b5a05c3a76db0e4bb7a17a41cdb45a05d3af0f",
-  "suite_hash": "066573bc90db5382eca50725c33ae8a6c5a33b0d75b46e1147d106316f1a0c6f",
+  "spec_hash": "83215e93bf36034f5437fd4b2e1c770c10b98bcf16ba6ae9adf5d05930262850",
+  "suite_hash": "8a9e8abc87873f6ba2e67ed7f917da203919695398573f70dc67b156ec8ac9ff",
   "total": 30,
   "cases": [
     {

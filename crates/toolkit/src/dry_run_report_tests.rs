@@ -162,7 +162,7 @@ fn worker_result(preparation: &DryRunOutput, expectation: &NativeExpectation) ->
                 "case_id": format!("case:{index}"), "label": outcome.label, "class": outcome.class,
                 "expected_permit": permit, "permitted": permit, "agree": true,
                 "refusal_contract": if permit { None } else { Some(policy()) },
-                "refusal_code": if permit { None } else { Some(6) },
+                "refusal_code": if permit { None } else { Some(3905) },
                 "state_before_hash": "a0".repeat(32),
                 "state_after_hash": if permit { "a1".repeat(32) } else { "a0".repeat(32) },
                 "state_changed": permit, "ledger": 1000,
@@ -503,8 +503,8 @@ fn captured_layer_counts_its_two_denials_and_never_meets_the_bar_alone() {
         "storage_mode": STORAGE_MODE, "provenance": CAPTURED_PROVENANCE,
         "cases": [
             case("target:original:0", "original", true, None),
-            case("target:argument-denial:0", "arg_equality", false, Some(6)),
-            case("target:empty-signers:0", "zero_signers", false, Some(1)),
+            case("target:argument-denial:0", "arg_equality", false, Some(3905)),
+            case("target:empty-signers:0", "zero_signers", false, Some(3900)),
         ],
         "passed": true, "complete": false,
     });

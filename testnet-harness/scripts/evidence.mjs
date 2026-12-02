@@ -12,7 +12,7 @@ import {
   CASES_FORMAT, MIN_DERIVED_DENIALS, SELECTION, liveRules, liveStandIns, planDerivedDenials, predictEnforcer, suiteHash,
 } from './derived-plan.mjs';
 import { PROTOCOL_TARGETS, ROUTER_ADAPTER, LEGACY_ROUTER_ADAPTER, ROUTER_DEADLINE_ARG, soroswapDecisions } from './protocol-calls.mjs';
-import { POLICY_ERRORS as E } from '../../wallet/shared/policy-errors.mjs';
+import { POLICY_ERRORS as E, POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
 
 const HASH = /^[0-9a-f]{64}$/;
 const ADDRESS = /^[CG][A-Z2-7]{55}$/;
@@ -836,6 +836,16 @@ export function exportEvidence(runDir) {
   const emittedCases = artifact('derived_cases', join(runDir, 'derived-cases.json'));
   // nosemgrep
   const specBytes = artifact('spec', join(runDir, 'spec.json'));
+  // A run's refusal codes are those of the template family its spec was built from, and every code
+  // check here is the current family's: a run of another family is refused by name, never read with
+  // the wrong table.
+  for (const rule of decode(specBytes)?.rules ?? []) {
+    for (const family of (rule?.policies ?? []).map((p) => p?.generated?.template_family).filter((f) => f !== undefined)) {
+      if (family !== POLICY_TEMPLATE_FAMILY) {
+        throw new Error(`the run's spec names template family ${family}; this exporter reads only ${POLICY_TEMPLATE_FAMILY}'s refusal codes`);
+      }
+    }
+  }
   if (protocolPipeline.status === 'recorded' && walkthrough.operator_decisions?.adapter_deadline === 'keep_recorded_deadline') {
     const spec = decode(specBytes), deadline = walkthrough.operator_decisions.deadline_unix;
     const arg = spec?.rules?.[0]?.allowed_calls?.[0]?.args?.find((a) => a.i === ROUTER_DEADLINE_ARG);

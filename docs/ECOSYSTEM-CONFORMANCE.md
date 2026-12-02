@@ -27,7 +27,7 @@ not a softer ⚠️: it marks work this project has scoped and sequenced for a
 later milestone, so the section states a boundary of *this* milestone rather than a departure
 from anything the ecosystem asks. It is a statement about our own sequencing and not a delivery
 commitment — where something *is* a named tranche deliverable the section says so in its own
-words. ⚠️ appears once, on §15, where nine departures from OpenZeppelin's house rules are
+words. ⚠️ appears once, on §15, where eight departures from OpenZeppelin's house rules are
 deliberate and each is argued in place; ❌ appears nowhere, and stays in the legend because the
 category exists and a later reading may need it.
 
@@ -49,7 +49,7 @@ category exists and a later reading may need it.
 | 12 | MCP surface and machine-readable failures | ✅ | Closed request schemas, generated JSON schemas, stable `E_*` codes, structured tool errors. |
 | 13 | Build containment | 🗓 | The local builder bounds environment, inputs, outputs and time, and on a hosted server the number of concurrent builds. It is not a multi-tenant sandbox and this milestone does not offer it as one. |
 | 14 | Defaults and limits | — | Every default and bound, with the reasoning for each value. |
-| 15 | Contract code conventions | ✅ / ⚠️ | Measured against OpenZeppelin's own house rules rather than the platform: the emitted crate now satisfies their layout, formatting, imports, docs, storage-key and event conventions. Nine departures are deliberate and argued, and three upstream defects were found while doing it. |
+| 15 | Contract code conventions | ✅ / ⚠️ | Measured against OpenZeppelin's own house rules rather than the platform: the emitted crate now satisfies their layout, formatting, imports, docs, storage-key and event conventions. Eight departures are deliberate and argued, and three upstream defects were found while doing it. |
 
 Read the section for the reasoning; nothing above is a claim the section does not support.
 
@@ -147,8 +147,8 @@ golden policy:
 ```
 $ stellar contract info meta --wasm generated_sub_transfer_r0.wasm
  • ozpb_generator: oz-policy-builder/codegen@1                      (ours)
- • ozpb_codegen_input: 662ad7a94de0d249461d9e8b2c6525a95ab64f4e46f5ca0abf78479cf6181260   (ours)
- • ozpb_template_family: policy-templates/scope@1                   (ours)
+ • ozpb_codegen_input: 3bb2f55883d97d739aa2d66adb1e4cf1711af8cccf3dc2a5a5e8ad6606b50bba   (ours)
+ • ozpb_template_family: policy-templates/scope@2                   (ours)
  • rsver: 1.91.1                                                    (Rust version)
  • rssdkver: 28.0.0#48d506712f964094d14176e2f0b02afcd1054567        (SDK + commit)
  • rssdk_spec_shaking: 2
@@ -307,9 +307,10 @@ two cold runs" means on comparable hosts, which is what CI measures and all this
 claims.
 
 **What that measurement currently says.** `stellar contract build` produces a byte-identical
-wasm across a full `cargo clean` rebuild: sha256 `7996bfa9…` for the golden policy, and
-`af57280d…` for the Soroswap policy under the same toolchain, measured in the same sweep on an
-aarch64-apple-darwin host when the provenance meta above was added. The
+wasm across a full `cargo clean` rebuild. Under rustc 1.91.1 and CLI 27.0.0 on an
+aarch64-apple-darwin host the golden policy is sha256 `256d9825…` and the Soroswap policy
+`c41dfd6f…`, measured in one sweep when template family `policy-templates/scope@2` moved the
+error codes. The
 gate asserting it hashed `contracts/target/…` until 2026-08-13, a path the rebuild never
 writes — the golden crate carries its own `[profile.release]` and so is excluded from the
 contracts workspace, and `stellar contract build` writes to *its* target directory. That gate
@@ -629,7 +630,8 @@ hash** rather than replaced.
 `panic_with_error!`. Events (`events().publish`) are the standard way to make a contract's
 behaviour observable outside the transaction.
 
-**What we have.** `#[contracterror]` with eleven distinguishable codes, every denial path named
+**What we have.** `#[contracterror]` with eleven distinguishable codes, 3900–3910 in the block
+OpenZeppelin leaves to third-party smart-account policies (§15), every denial path named
 (`RuleExpired`, `TargetMismatch`, `CallCountExceeded`, `NoTupleMatched`, …), including the
 lifecycle refusals the hardening pass added (`AlreadyInstalled`, `NotInstalled`, and
 `MissingState` for an enforce without an installation marker). This is not cosmetic:
@@ -981,34 +983,40 @@ where they were read.
 | `[package.metadata.stellar] cargo_inherit`, `doctest = false` | Both emitted into the manifest. |
 | Panic only through `panic_with_error!`; no `unwrap` in non-test code | Held from the start, and `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]` on the *generator* (`crates/codegen/src/lib.rs:13`) is what keeps it that way on our side of the line. |
 | Event assertions through the typed struct | `contracts/differential/tests/events.rs` compares each emitted entry with `Event::to_xdr`, the form their checklist prescribes; hand-decoding topics and data is a violation there, and would also let a wrong topic pass. |
-| Panic tests by numeric code | Already the convention in `contracts/differential/tests/`, e.g. `Error::from_contract_error(9)` for `RuleExpired`. |
+| Panic tests by numeric code | Already the convention in `contracts/differential/tests/`, e.g. `Error::from_contract_error(3908)` for `RuleExpired`. |
+| Error codes in the block their `Architecture.md` leaves to third-party smart-account policies | `PolicyError` is 3900–3910 (template family `policy-templates/scope@2`); divergence 1 below records the move. |
 
 ### What we deliberately diverge on
 
 Each of these is a decision, not an omission, and each is written here because it reads as an
 omission unless stated.
 
-**1. Error codes 1–11, not a block at 3230.** Their policies take ten-wide blocks in order —
-`simple_threshold` 3200–3203 (`policies/simple_threshold.rs:110-116`), `weighted_threshold`
-3210–3214 (`policies/weighted_threshold.rs:141-149`), `spending_limit` 3220–3227
-(`policies/spending_limit.rs:126-140`), with `SmartAccountError` itself running 3000–3016
-(`smart_account/mod.rs:540-571`, overflowing its own block; 0.7.3, the recognized account, adds
-3017 and 3018 at `mod.rs:539-578`). The scheme is nowhere documented in
-the crate, so the next free block is exactly 3230 — which is where *their* next policy goes.
-"Conforming" here would have meant claiming the slot their next module needs.
+**1. Error codes — no longer a departure.** Template family `policy-templates/scope@1` numbered
+the policy's refusals 1–11. `policy-templates/scope@2`, the family the generator emits now,
+numbers the same refusals in the same order 3900–3910. OpenZeppelin's `Architecture.md`, section
+"Error Codes" ([at tag v0.8.0](https://github.com/OpenZeppelin/stellar-contracts/blob/ddc327eb92d63709436da3a8455f641c2d5476c5/Architecture.md#error-codes),
+added by [#928](https://github.com/OpenZeppelin/stellar-contracts/pull/928)), gives each package of
+the library a disjoint range so that a code says which package raised it — `stellar-accounts`
+3000–3299, where `simple_threshold` takes 3200–3203, `weighted_threshold` 3210–3214 and
+`spending_limit` 3220–3227 — never allocates 3900–3999 itself, and leaves that block to
+smart-account policies built outside the repository; codes below 100 are left to
+contract-specific errors. 1–11 were therefore permitted, as contract-specific errors, but they were
+not where OpenZeppelin asks a third-party policy to sit, and the move puts them there. The item
+keeps its number so that the references to divergences 2–9 stay valid.
 
-There is no protocol-level reason to match either. A Soroban contract error is a bare `u32`
-(`InvokeError::Contract(u32)`); the SDK reserves no ranges; and since `MAX_POLICIES = 5`
-(`smart_account/mod.rs:524`) our policy and their `spending_limit` genuinely can sit on one
-context rule — where the account invokes policies through the plain client method
-(`PolicyClient::new(e, &policy).enforce(…)`, `smart_account/storage.rs:510`; `install` at `:692`
-and again at `:1139` inside `add_policy`; `uninstall` is the one that uses `try_uninstall`, at
-`:870` and at `:1195` inside `remove_policy`), so a refusal surfaces as the bare number with no
-contract id attached to disambiguate it. **Distinct numbers are therefore better for
-attribution, not merely tolerable.** And ours are load-bearing in their own right: 1–11 are the
-published deny-reason contract, asserted by an independently written reference evaluator
-(`contracts/differential/tests/differential.rs`), so renumbering speculatively would break a
-checked property for no gain.
+What the move does not change is how a refusal is attributed. A Soroban contract error is a bare
+`u32` (`InvokeError::Contract(u32)`), and since `MAX_POLICIES = 5` (`smart_account/mod.rs:524`)
+our policy and their `spending_limit` genuinely can sit on one context rule, where the account
+invokes policies through the plain client method (`PolicyClient::new(e, &policy).enforce(…)`,
+`smart_account/storage.rs:510`), so a refusal surfaces as the number with no contract id attached.
+3900–3999 is shared by every third-party policy, not reserved for this project: another policy built
+outside the library may use 3905 for something else. So every reader here attributes a refusal by
+the contract ID the diagnostic events name first, and reads the code second. What the block does
+give is distance from OpenZeppelin's own codes, so a composed rule's refusals cannot be mistaken for
+theirs. The numbering is the deny-reason contract of the family, held in one table
+(`ozpb_domain::policy_errors`) and asserted by an independently written reference evaluator
+(`contracts/differential/tests/differential.rs`); changing it was a new template family, not an
+edit of scope@1, which the generator no longer emits.
 
 **2. A dynamic `ttl_target`, not fixed `*_EXTEND_AMOUNT` / `*_TTL_THRESHOLD` constants.** Their
 pattern is a pair of constants per module (`policies/simple_threshold.rs:127-129`). Ours computes

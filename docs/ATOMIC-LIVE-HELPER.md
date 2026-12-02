@@ -106,7 +106,7 @@ approval. The tests require:
   the policy's call counter, returns the rule the account now stores, and leaves the helper with
   no state;
 - the adjacent 1,000,001-stroop transfer fails (as `Error(Context, InvalidAction)` at the tests'
-  `try_call`), carries the generated policy's `NoTupleMatched` (code 6) as a diagnostic error
+  `try_call`), carries the generated policy's `NoTupleMatched` (code 3905) as a diagnostic error
   attributed to the policy contract, and leaves every ledger entry — installation, balances,
   nonces, counters — unchanged;
 - a missing owner or delegate authorization, a delegate signing the installation, the owner
@@ -255,8 +255,8 @@ refuses an RPC serving any other network before it builds, funds or signs anythi
 5. requires the permit case to return rule 1, to have the account store that rule, to change no
    balance except the account's (down exactly 1,000,000 stroops) and the recipient's (up by the
    same), and to create the candidate's installation with its call counter used once. The denial
-   case must fail with `NoTupleMatched` (6) raised by the candidate policy's contract ID inside the
-   account's failed authentication. A helper refusal (7001–7009) or an account error fails the
+   case must fail with `NoTupleMatched` (3905) raised by the candidate policy's contract ID inside
+   the account's failed authentication. A helper refusal (7001–7009) or an account error fails the
    case; neither counts as a denial;
 6. waits until every case signature has expired, then reads back that the account's balance is
    unchanged and that the candidate reports no installation;
@@ -265,6 +265,10 @@ refuses an RPC serving any other network before it builds, funds or signs anythi
    success, on failure and on SIGINT, SIGTERM or SIGHUP. A signal stops the active harness
    subprocess and its process group, waits for the child to close, and then deletes the keys;
    no later harness step runs. Repeated signals cannot bypass that cleanup.
+
+The receipts below were recorded against candidates of template family `policy-templates/scope@1`,
+which numbered `NoTupleMatched` 6; a candidate generated now is `policy-templates/scope@2` and
+refuses with 3905. The helper itself, its codes 7001–7009 and `EXPECTED_HELPER_HASH` are unchanged.
 
 ### Current helper deployment (account 0.7.3)
 

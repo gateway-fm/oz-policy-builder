@@ -158,7 +158,7 @@ pub struct MonitorArgs {
     #[arg(long = "wasm-hash")]
     wasm_hashes: Vec<String>,
     /// A template family an installed generated policy was built from (a generated policy has no
-    /// entry of its own, so its family is what can be watched), e.g. `policy-templates/scope@1`;
+    /// entry of its own, so its family is what can be watched), e.g. `policy-templates/scope@2`;
     /// repeat.
     #[arg(long = "template")]
     templates: Vec<String>,

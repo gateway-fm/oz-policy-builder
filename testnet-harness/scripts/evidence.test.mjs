@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import { exportEvidence } from './evidence.mjs';
 import { finishRun, startRun } from './run-provenance.mjs';
+import { POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SCRIPT = fileURLToPath(new URL('./evidence.mjs', import.meta.url));
@@ -30,7 +31,7 @@ function fixture() {
     tx: { deploy_account: HASH, add_context_rule: HASH, [SENTINEL]: SENTINEL },
     invocations: [
       { signer: 'delegate', rule: 1, amount: '10000000', to: G, result: 'permit', hash: HASH, label: SENTINEL },
-      { signer: 'delegate', rule: 1, amount: '10000001', to: G, result: 'deny', code: 6, enforcer: C, host: SENTINEL },
+      { signer: 'delegate', rule: 1, amount: '10000001', to: G, result: 'deny', code: 3905, enforcer: C, host: SENTINEL },
     ],
   };
 }
@@ -232,7 +233,7 @@ const invalid = {
   'install without policy': (r) => { delete r.policy; delete r.policy_wasm_hash; },
   'simulation with a transaction hash': (r) => { r.invocations[1].hash = HASH; },
   'permit without a transaction hash': (r) => { delete r.invocations[0].hash; },
-  'permit with a denial code': (r) => { r.invocations[0].code = 6; },
+  'permit with a denial code': (r) => { r.invocations[0].code = 3905; },
   'refusal with installed rule': (r) => { r.authority_check = { refused: ['refused'] }; },
   'older authority recheck': (r) => { r.authority_check = { authority_commitment: HASH, checked_at_ledger: 5, rechecked_at_ledger: 4 }; },
 };
@@ -848,12 +849,12 @@ function protocolFixture(names = SWAP_STEPS) {
   const run = fixture();
   delete run.policy; delete run.policy_wasm_hash; delete run.rule_id; delete run.tx.add_context_rule;
   run.invocations = []; run.valid_until_ledger = 200;
-  const denial = { enforcer: ROOT_POLICY, code: 6 };
+  const denial = { enforcer: ROOT_POLICY, code: 3905 };
   const expected = { input_cap: denial, output_floor: denial, exact_deadline: denial, path_reordered: denial,
-    path_extended: denial, path_truncated: denial, router_function: { enforcer: ROOT_POLICY, code: 5 },
-    wrong_signer: { enforcer: C, code: 3016 }, zero_signers: { enforcer: ROOT_POLICY, code: 1 },
-    count_cap: { enforcer: ROOT_POLICY, code: 7 }, expired_rule: { enforcer: C, code: 3002 }, post_revocation: { enforcer: C, code: 3000 },
-    token_cap: { enforcer: CHILD_POLICY, code: 6 }, token_count_cap: { enforcer: CHILD_POLICY, code: 7 } };
+    path_extended: denial, path_truncated: denial, router_function: { enforcer: ROOT_POLICY, code: 3904 },
+    wrong_signer: { enforcer: C, code: 3016 }, zero_signers: { enforcer: ROOT_POLICY, code: 3900 },
+    count_cap: { enforcer: ROOT_POLICY, code: 3906 }, expired_rule: { enforcer: C, code: 3002 }, post_revocation: { enforcer: C, code: 3000 },
+    token_cap: { enforcer: CHILD_POLICY, code: 3905 }, token_count_cap: { enforcer: CHILD_POLICY, code: 3906 } };
   const steps = names.map((name, i) => {
     const ledger = name === 'expired_rule' || name === 'post_revocation' ? 201 + i : 100 + i;
     if (name === 'cleanup') return { name, result: 'removed' };
@@ -994,7 +995,7 @@ test('an adapter-bound W3 run exports its route, recipient, function and open-de
   assert.equal(report.walkthrough.controls.status, 'completed');
   assert.equal(report.walkthrough.controls.control_set, 'adapter_route_recipient_function_controls');
   assert.deepEqual(report.walkthrough.controls.steps.map((s) => s.name).slice(0, 8), ADAPTER_SWAP_STEPS.slice(0, 8));
-  assert.deepEqual(report.walkthrough.controls.steps.find((s) => s.name === 'router_function').code, 5);
+  assert.deepEqual(report.walkthrough.controls.steps.find((s) => s.name === 'router_function').code, 3904);
   const recipient = report.walkthrough.controls.steps.find((s) => s.name === 'foreign_recipient');
   assert.deepEqual([recipient.result, recipient.enforcer, recipient.code], ['verified_recipient_refusal', null, null]);
   // The decisions, by value and file hash; the operator's free-text intents stay local.
@@ -1034,10 +1035,10 @@ test('constructed authorizations are exported and required for the controls sign
 
 const adapterInvalid = {
   'the open deadline recorded as a denial': (r) => Object.assign(r.walkthrough.controls.steps.find((s) => s.name === 'any_deadline'),
-    { result: 'verified_denial', enforcer: ROOT_POLICY, code: 6 }),
+    { result: 'verified_denial', enforcer: ROOT_POLICY, code: 3905 }),
   'a foreign recipient attributed to a policy': (r) => Object.assign(r.walkthrough.controls.steps.find((s) => s.name === 'foreign_recipient'),
-    { result: 'verified_denial', enforcer: ROOT_POLICY, code: 6 }),
-  'another router function refused for its arguments': (r) => { r.walkthrough.controls.steps.find((s) => s.name === 'router_function').code = 6; },
+    { result: 'verified_denial', enforcer: ROOT_POLICY, code: 3905 }),
+  'another router function refused for its arguments': (r) => { r.walkthrough.controls.steps.find((s) => s.name === 'router_function').code = 3905; },
   'a route denial from the transfer rule': (r) => { r.walkthrough.controls.steps.find((s) => s.name === 'path_truncated').enforcer = CHILD_POLICY; },
   'a missing route control': (r) => { r.walkthrough.controls.steps = r.walkthrough.controls.steps.filter((s) => s.name !== 'path_extended'); },
   'no operator decisions': (r) => { delete r.walkthrough.operator_decisions; },
@@ -1159,7 +1160,7 @@ test('a single-rule Blend journal is not labelled with transfer-rule denials', (
   run.walkthrough.invocations[0].rule_ids = [0];
   run.walkthrough.bundle.entries.pop();
   run.walkthrough.controls = { status: 'incomplete', control_set: 2,
-    steps: [{ name: 'reserve_ids', result: 'verified_denial', ledger: 100, enforcer: ROOT_POLICY, code: 6 }] };
+    steps: [{ name: 'reserve_ids', result: 'verified_denial', ledger: 100, enforcer: ROOT_POLICY, code: 3905 }] };
   const report = exportEvidence(setup(t, run));
   assert.equal(report.walkthrough.controls.control_set, 'single_rule');
 });
@@ -1171,7 +1172,7 @@ function blendFixture() {
   run.walkthrough.invocations[0].rule_ids = [0];
   run.walkthrough.bundle.entries.pop();
   run.walkthrough.controls = { status: 'incomplete', control_set: 2,
-    steps: [{ name: 'reserve_ids', result: 'verified_denial', ledger: 100, enforcer: ROOT_POLICY, code: 6 }] };
+    steps: [{ name: 'reserve_ids', result: 'verified_denial', ledger: 100, enforcer: ROOT_POLICY, code: 3905 }] };
   run.walkthrough.emission_refresh = { status: 'gulped', transaction: 'ab'.repeat(32), ledger: 80 };
   const step = (n, ledger) => ({ status: 'confirmed', transaction: String(n).repeat(64), ledger });
   run.walkthrough.position_journal = { status: 'withdrawn', note: SENTINEL,
@@ -1189,7 +1190,7 @@ function completedBlend(poolFunctionCode) {
   const base = protocolFixture(BLEND_STEPS.map((n) => n === 'accrual_wait' ? 'expiry_wait' : n));
   const steps = base.walkthrough.controls.steps.map((s, i) => {
     if (BLEND_STEPS[i] === 'accrual_wait') return { name: 'accrual_wait', result: 'ledger_reached', target_ledger: 104, ledger: 105 };
-    if (['reserve_ids', 'claim_recipient'].includes(s.name)) return { ...s, enforcer: ROOT_POLICY, code: 6 };
+    if (['reserve_ids', 'claim_recipient'].includes(s.name)) return { ...s, enforcer: ROOT_POLICY, code: 3905 };
     if (s.name === 'pool_function') return { ...s, enforcer: ROOT_POLICY, code: poolFunctionCode };
     if (s.name === 'delegate_claim') return { name: s.name, result: 'confirmed', ledger: s.ledger, transaction: 'cd'.repeat(32) };
     return s;
@@ -1205,11 +1206,11 @@ function completedBlend(poolFunctionCode) {
   return run;
 }
 
-test('a completed Blend journal attributes another pool function to FunctionNotAllowed (#5), not #6', (t) => {
-  const report = exportEvidence(setup(t, completedBlend(5)));
+test('a completed Blend journal attributes another pool function to FunctionNotAllowed (3904), not NoTupleMatched (3905)', (t) => {
+  const report = exportEvidence(setup(t, completedBlend(3904)));
   assert.equal(report.walkthrough.controls.status, 'completed');
-  assert.equal(report.walkthrough.controls.steps.find((s) => s.name === 'pool_function').code, 5);
-  assert.throws(() => exportEvidence(setup(t, completedBlend(6))), /invalid or inconsistent/);
+  assert.equal(report.walkthrough.controls.steps.find((s) => s.name === 'pool_function').code, 3904);
+  assert.throws(() => exportEvidence(setup(t, completedBlend(3905))), /invalid or inconsistent/);
 });
 
 test('a Blend walkthrough exports its typed position journal and emission refresh', (t) => {
@@ -1359,7 +1360,7 @@ const contradictions = {
   'unexpected permit behind a denial step': (i) => { i.status = 'unexpected_permit'; delete i.enforcer; delete i.code; },
   'invocation at another ledger': (i) => { i.ledger += 1; },
   'invocation attributed elsewhere': (i) => { i.enforcer = CHILD_POLICY; },
-  'invocation with another code': (i) => { i.code = 7; },
+  'invocation with another code': (i) => { i.code = 3906; },
   'missing invocation': (i, list) => { list.splice(list.indexOf(i), 1); },
   'duplicate invocation': (i, list) => { list.push({ ...i }); },
 };
@@ -1481,12 +1482,23 @@ test('a W2 derived-denial replay exports suite identity, predictions and observa
   assert.equal(d.suite.total, 30);
   assert.equal(d.denials_verified, 10);
   // Spending first: amounts over its limit and the empty signer set are its own refusals.
-  assert.deepEqual(d.cases.map((c) => [c.id, c.expected.code]), [['case-1', 3002], ['case-5', 6], ['case-7', 3221], ['case-8', 6],
-    ['case-9', 3221], ['case-10', 6], ['case-11', 3221], ['case-15', 3223], ['case-16', 3016], ['case-18', 3016]]);
+  assert.deepEqual(d.cases.map((c) => [c.id, c.expected.code]), [['case-1', 3002], ['case-5', 3905], ['case-7', 3221], ['case-8', 3905],
+    ['case-9', 3221], ['case-10', 3905], ['case-11', 3221], ['case-15', 3223], ['case-16', 3016], ['case-18', 3016]]);
   assert.equal(d.cases[0].stand_in, 'w2_control_token');
   assert.ok(d.offline.some((o) => o.class === 'time_boundary' && o.reason === 'ledger_time'));
   assert.equal(report.artifacts.derived_cases.sha256, createHash('sha256').update(derivedFile('w2-cases.json')).digest('hex'));
   assert.ok(!JSON.stringify(report).includes(SENTINEL));
+});
+
+// A run's refusal codes are those of the template family its spec was built from, and the exporter
+// reads only the current family's: a run whose spec names another family is refused, by name.
+test('a run whose spec names another template family is refused, not read with the current codes', async (t) => {
+  const { dir } = await w2Derived(t);
+  const spec = JSON.parse(derivedFile('w2-spec.json'));
+  assert.equal(spec.rules[0].policies[1].generated.template_family, POLICY_TEMPLATE_FAMILY);
+  spec.rules[0].policies[1].generated.template_family = 'policy-templates/scope@1';
+  writeFileSync(join(dir, 'spec.json'), JSON.stringify(spec));
+  assert.throws(() => exportEvidence(dir), /template family policy-templates\/scope@1/);
 });
 
 test('derived replay exports an early failure with an incomplete policy order only before simulation', async (t) => {
@@ -1519,13 +1531,13 @@ test('derived replay exports an early failure with an incomplete policy order on
 
 test('derived denials refuse an observation, prediction or suite that does not hold', async (t) => {
   const mutations = {
-    'observed differs from a verified denial': (r) => { r.derived_denials.cases[1].observed.code = 7; },
+    'observed differs from a verified denial': (r) => { r.derived_denials.cases[1].observed.code = 3906; },
     'wrong signer attributed to a policy': (r) => { const c = r.derived_denials.cases[8];
       c.expected = { enforcer: r.policy, code: 3016 }; c.observed = { result: 'deny', ...c.expected }; },
     'argument refused by the account': (r) => { const c = r.derived_denials.cases[1];
-      c.expected = { enforcer: D_ACCOUNT, code: 6 }; c.observed = { result: 'deny', ...c.expected }; },
+      c.expected = { enforcer: D_ACCOUNT, code: 3905 }; c.observed = { result: 'deny', ...c.expected }; },
     'empty signer set attributed against the live order': (r) => { const c = r.derived_denials.cases[7];
-      c.expected = { enforcer: D_GENERATED, code: 1 }; c.observed = { result: 'deny', ...c.expected }; },
+      c.expected = { enforcer: D_GENERATED, code: 3900 }; c.observed = { result: 'deny', ...c.expected }; },
     'order that is not the installed policies': (r) => { r.derived_denials.policy_order = [D_SPENDING, C]; },
     'spec hash differs from the pipeline': (r) => { r.derived_denials.suite.spec_hash = 'ef'.repeat(32); },
     'suite size differs from the reference count': (r) => { r.derived_denials.suite.total = 31; },
@@ -1564,13 +1576,13 @@ test('derived denials refuse an observation, prediction or suite that does not h
   // A failed replay is exported as incomplete with what it saw, without completion claims.
   const { dir } = await w2Derived(t, { mutate: (r) => {
     r.derived_denials.status = 'incomplete';
-    Object.assign(r.derived_denials.cases[2], { status: 'unattributed_denial', observed: { result: 'deny', enforcer: D_GENERATED, code: 6 } });
+    Object.assign(r.derived_denials.cases[2], { status: 'unattributed_denial', observed: { result: 'deny', enforcer: D_GENERATED, code: 3905 } });
     r.derived_denials.cases.splice(3);
   } });
   const d = exportEvidence(dir).derived_denials;
   assert.equal(d.status, 'incomplete');
   assert.equal(d.denials_verified, 2);
-  assert.deepEqual(d.cases[2].observed, { result: 'deny', enforcer: D_GENERATED, code: 6 });
+  assert.deepEqual(d.cases[2].observed, { result: 'deny', enforcer: D_GENERATED, code: 3905 });
 });
 
 test('protocol derived denials are attributed to the rule each case exercises', async (t) => {
@@ -1596,11 +1608,11 @@ test('protocol derived denials are attributed to the rule each case exercises', 
   const d = exportEvidence(await make()).derived_denials;
   assert.equal(d.status, 'completed');
   assert.deepEqual(d.originals.map((o) => o.rule_index), [0, 1]);
-  assert.deepEqual(d.cases.filter((c) => c.rule_index === 1 && c.expected.code === 6).map((c) => c.expected.enforcer),
+  assert.deepEqual(d.cases.filter((c) => c.rule_index === 1 && c.expected.code === 3905).map((c) => c.expected.enforcer),
     [D_TRANSFER_POLICY, D_TRANSFER_POLICY]);
   // A transfer-rule case is the transfer rule's policy's to refuse, not the router rule's.
   const misattributed = await make((r) => {
-    const c = r.derived_denials.cases.find((x) => x.rule_index === 1 && x.expected.code === 6);
+    const c = r.derived_denials.cases.find((x) => x.rule_index === 1 && x.expected.code === 3905);
     c.expected.enforcer = D_ROUTER_POLICY; c.observed.enforcer = D_ROUTER_POLICY;
   });
   assert.throws(() => exportEvidence(misattributed), /invalid or inconsistent evidence record/);
@@ -1686,7 +1698,7 @@ function exactDeadlineEvidence(t, change = () => {}) {
   w.controls.control_set = 4;
   const replace = (old, invocation) => ['deadline_plus_one', 'maximum_deadline'].map((name) => ({
     ...old, name, ...(invocation ? { control: name, status: 'verified_denial' } : { result: 'verified_denial' }),
-    enforcer: ROOT_POLICY, code: 6 }));
+    enforcer: ROOT_POLICY, code: 3905 }));
   w.controls.steps = w.controls.steps.flatMap(s => s.name === 'any_deadline' ? replace(s, false) : [s]);
   w.invocations = w.invocations.flatMap(s => s.name === 'any_deadline' ? replace(s, true) : [s]);
   const pipeline = structuredClone(protocolPipeline); pipeline.adapter.name = 'soroswap-router@2';
@@ -1707,7 +1719,7 @@ test('v2 deadline evidence exports the exact cutoff and both policy denials', (t
   assert.equal(report.walkthrough.controls.control_set, 'adapter_exact_deadline_controls');
   for (const name of ['deadline_plus_one', 'maximum_deadline']) {
     const step = report.walkthrough.controls.steps.find(s => s.name === name);
-    assert.equal(step.result, 'verified_denial'); assert.equal(step.code, 6);
+    assert.equal(step.result, 'verified_denial'); assert.equal(step.code, 3905);
   }
 });
 test('the summary is schema version 2: version 1 lacked the operator decisions\' schema and floor acknowledgement', (t) => {
