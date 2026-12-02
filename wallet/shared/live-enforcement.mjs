@@ -20,7 +20,7 @@
 //   - a permit's ledger changes are exactly the transfer's two balances, the account's bookkeeping
 //     for the new rule, the candidate's installation marker, its counter used once, and every
 //     entry's nonce;
-//   - a denial is the candidate policy's own `NoTupleMatched` (6) inside the asset's failed
+//   - a denial is the candidate policy's own `NoTupleMatched` inside the asset's failed
 //     authentication of the account, in the structured events and, where the RPC prints the event
 //     log into the error (stellar-rpc 30.0.0 and earlier; 30.0.1 returns the host error alone), in
 //     that log too. A helper refusal (7001–7009) or an account error is a failed case;

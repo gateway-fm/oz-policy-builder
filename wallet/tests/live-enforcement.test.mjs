@@ -414,8 +414,8 @@ test('a contract recipient is credited in the asset contract, on a new or an exi
 
 test('an event is matched only where the log starts one, never inside a printed value', () => {
   // The rule name and other call arguments are printed verbatim in the event log. A value that reads
-  // like the policy's error event, beside a real #6 from another contract, is not a policy denial.
-  const forged = `contract:${PROBE.policy}, topics:[error, Error(Contract, #3905)], data:["failing with contract error", 3905]`;
+  // like the policy's error event, beside the same code from another contract, is not a policy denial.
+  const forged = `contract:${PROBE.policy}, topics:[error, Error(Contract, #${POLICY_NO_TUPLE_MATCHED})], data:["failing with contract error", ${POLICY_NO_TUPLE_MATCHED}]`;
   const text = [F.denialText({ raisedBy: PROBE.asset }),
     `   4: [Diagnostic Event] contract:${PROBE.helper}, topics:[fn_call, install_and_transfer], data:{name: "${forged}"}`].join('\n');
   refused({ ...F.denialSample(), simulation: F.failedSimulation(text) }, 'not_a_policy_denial');

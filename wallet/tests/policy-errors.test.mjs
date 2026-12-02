@@ -20,6 +20,12 @@ test('no code of the earlier family is a current code', () => {
   for (let old = 1; old <= 11; old += 1) assert.ok(!Object.values(POLICY_ERRORS).includes(old), String(old));
 });
 
+test('the live-enforcement declaration uses the current tuple-refusal code', () => {
+  const declaration = readFileSync(new URL('../shared/live-enforcement.d.mts', import.meta.url), 'utf8');
+  assert.match(declaration, new RegExp(`export const POLICY_NO_TUPLE_MATCHED: ${POLICY_ERRORS.NoTupleMatched};`));
+  assert.match(declaration, /readonly code: typeof POLICY_NO_TUPLE_MATCHED;/);
+});
+
 // The overlay's page code keeps its one policy code as a literal; it is held to the table here.
 test('the overlay names the call cap\'s refusal by the current code', () => {
   const code = POLICY_ERRORS.CallCountExceeded;
