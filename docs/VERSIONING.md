@@ -178,6 +178,8 @@ The steps to make release `X.Y.Z`; the decision to release, and the version, are
    rehearsal. A release that delivers the milestone, or the candidate its mainnet installation is
    made from, also needs the
    [Tranche 3 acceptance records](TRANCHE-3-VERIFICATION.md#acceptance-recorded-here).
+   The binary and image promotion jobs require the latest dispatch of each workflow on the release SHA to have completed successfully. Each job also runs the pinned supply-chain check with current advisory and registry data before promotion. When retrying publication, rerun all jobs so the verification belongs to the same attempt as the publication.
+
 4. **Tag the tested commit.** If a merge produces a different release commit, dispatch the three
    workflows again for its SHA before tagging. Create and push an annotated `vX.Y.Z` tag.
 5. **Create a draft GitHub Release** from the tag, titled for the milestone it delivers when it

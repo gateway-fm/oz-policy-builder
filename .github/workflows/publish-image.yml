@@ -30,7 +30,9 @@ jobs:
     name: verify exact-revision CI and released binaries
     if: github.event_name == 'release'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    outputs:
+      attempt: ${{ steps.verified.outputs.attempt }}
     permissions:
       actions: read
       attestations: read
@@ -44,6 +46,10 @@ jobs:
           persist-credentials: false
       - name: require successful explicitly dispatched runs for this exact source
         run: bash scripts/require-release-checks.sh
+      - name: check tagged dependencies against current advisory and registry data
+        run: |
+          cargo install cargo-deny --locked --version 0.20.2
+          bash scripts/check-licenses.sh
       - name: verify all expected files and their release attestations against the source commit
         run: |
           set -euo pipefail
@@ -59,6 +65,9 @@ jobs:
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-binaries.yml" \
               --source-ref "refs/tags/$RELEASE_TAG" --source-digest "$revision" --deny-self-hosted-runners
           done
+      - name: bind release verification to this run attempt
+        id: verified
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   build:
     needs: verify-release
@@ -84,6 +93,15 @@ jobs:
       REPOSITORY: docker.io/gatewayfm/oz-policy-builder
       SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
+      - name: require fresh verification for this run attempt
+        if: github.event_name == 'release'
+        env:
+          VERIFIED_ATTEMPT: ${{ needs.verify-release.outputs.attempt }}
+        run: |
+          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to refresh the release checks before publishing."
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -168,7 +186,7 @@ jobs:
   publish:
     name: publish multi-architecture images
     if: github.event_name == 'release'
-    needs: build
+    needs: [build, verify-release]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -179,6 +197,14 @@ jobs:
       RELEASE_TAG: ${{ github.event.release.tag_name }}
       REPOSITORY: docker.io/gatewayfm/oz-policy-builder
     steps:
+      - name: require fresh verification for this run attempt
+        env:
+          VERIFIED_ATTEMPT: ${{ needs.verify-release.outputs.attempt }}
+        run: |
+          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to refresh the release checks before publishing."
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

@@ -21,7 +21,7 @@ name: release binaries
 # version, with the same check.
 #
 # On a tag, verify-revision (actions: read, contents: read) first refuses unless ci.yml,
-# nightly-live.yml and mutation.yml each have a successful workflow_dispatch run on the tagged
+# nightly-live.yml and mutation.yml each have a successful latest workflow_dispatch run on the tagged
 # commit (scripts/require-release-checks.sh). Then three stages, so the token that can write the
 # release never sits in a job that runs a build:
 #   build     one job per platform, contents: read. Third-party build scripts run here.
@@ -61,7 +61,9 @@ jobs:
     name: verify release CI on the exact tagged revision
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
+    outputs:
+      attempt: ${{ steps.verified.outputs.attempt }}
     permissions:
       actions: read
       contents: read
@@ -72,6 +74,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/require-release-checks.sh
+      - name: check tagged dependencies against current advisory and registry data
+        run: |
+          cargo install cargo-deny --locked --version 0.20.2
+          bash scripts/check-licenses.sh
+      - name: bind release verification to this run attempt
+        id: verified
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   build:
     needs: verify-revision
@@ -245,7 +254,7 @@ jobs:
   publish:
     name: attest and attach to the draft release
     if: github.ref_type == 'tag'
-    needs: assemble
+    needs: [assemble, verify-revision]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -256,6 +265,14 @@ jobs:
       # Through the environment, not interpolated into scripts.
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
+      - name: require fresh verification for this run attempt
+        env:
+          VERIFIED_ATTEMPT: ${{ needs.verify-revision.outputs.attempt }}
+        run: |
+          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to refresh the release checks before publishing."
+            exit 1
+          fi
       # Before anything is attested. Only a token that can write contents sees draft releases,
       # so this check cannot move to an earlier, read-only job.
       - name: the tag's release exists and is a draft
