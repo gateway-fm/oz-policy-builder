@@ -23,7 +23,7 @@
 //      ledgers out — and runs one enforce-mode simulation of `install_and_transfer` per case:
 //      the recorded 1,000,000 stroops (`target:original:0`) must succeed with exactly that amount
 //      moved, the candidate rule returned and the candidate's counter used once; one stroop more
-//      (`target:argument-denial:0`) must fail with the policy's `NoTupleMatched` (#6) raised by
+//      (`target:argument-denial:0`) must fail with the policy's `NoTupleMatched` (#3905) raised by
 //      the policy contract inside the account's authentication. A helper refusal (7001–7009) or
 //      an account error is a failed case, never a denial. Nothing is submitted for either case;
 //   5. once every case signature has expired, reads back that the account's native balance is
@@ -51,6 +51,7 @@ import { addContextRuleArgs, contractCall, i128, policyDenial, signForSmartAccou
 import { ownerSigner } from './owner.mjs';
 import { parseJsonExact } from './raw-json.mjs';
 import * as rpc from './rpc.mjs';
+import { POLICY_ERRORS } from '../../wallet/shared/policy-errors.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -72,7 +73,8 @@ const EXPECTED_RULE_ID = 1;
 const SIGNATURE_LEDGERS = 12;
 /** `HelperError` in contracts/atomic-live-helper/src/lib.rs. */
 export const HELPER_ERROR_CODES = Array.from({ length: 9 }, (_, i) => 7001 + i);
-const POLICY_NO_TUPLE_MATCHED = 6;
+/** The candidate policy's refusal of the adjacent amount: the generated policy's `NoTupleMatched`. */
+const POLICY_NO_TUPLE_MATCHED = POLICY_ERRORS.NoTupleMatched;
 
 export function expectedHelperHash(source) {
   const found = [...source.matchAll(/const EXPECTED_HELPER_HASH: &str =\s*"([0-9a-f]{64})";/g)];

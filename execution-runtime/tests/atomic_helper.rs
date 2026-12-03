@@ -1,7 +1,9 @@
 //! Real protocol-30 execution of the SDK-28 helper, pinned account and generated policy.
 //! Every authorization is signed with a distinct synthetic owner or delegate key.
 use ed25519_dalek::{Signer as _, SigningKey};
-use ozpb_domain::{pinned_upstream::OZ_SMART_ACCOUNT_WASM, sha256};
+use ozpb_domain::{
+    pinned_upstream::OZ_SMART_ACCOUNT_WASM, policy_errors::NO_TUPLE_MATCHED, sha256,
+};
 use soroban_sdk::testutils::{EnvTestConfig, Ledger};
 use soroban_sdk::xdr::{self, ToXdr, WriteXdr};
 use soroban_sdk::{
@@ -36,8 +38,6 @@ const ACCOUNT_PAST_VALID_UNTIL: u32 = 3005;
 const ACCOUNT_UNVALIDATED_CONTEXT: u32 = 3002;
 /// The account's `UnauthorizedSigner`: a signer is not part of any selected rule.
 const ACCOUNT_UNAUTHORIZED_SIGNER: u32 = 3016;
-/// The generated policy's `NoTupleMatched`.
-const POLICY_NO_TUPLE_MATCHED: u32 = 6;
 
 #[contracttype]
 #[derive(Clone)]
@@ -648,8 +648,7 @@ fn atomic_helper_adjacent_policy_denial_rolls_back_installation_target_and_nonce
         "the policy's denial reaches the tests' try_call as a narrowed host error"
     );
     assert!(
-        contract_errors(&f.env, &f.candidate.policy)
-            .contains(&contract_error(POLICY_NO_TUPLE_MATCHED)),
+        contract_errors(&f.env, &f.candidate.policy).contains(&contract_error(NO_TUPLE_MATCHED)),
         "denial must be attributed to the actual generated policy's NoTupleMatched"
     );
 }

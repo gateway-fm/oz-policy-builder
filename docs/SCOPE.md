@@ -253,7 +253,8 @@ The source-reviewed account method inventory and its limits are described in
    parity check cannot establish that composition. Broader threshold-policy composition is
    also outside the implemented model.
 
-4. **Encoded-literal rendering** — template-pack v2, and one deliberate artifact-hash break.
+4. **Encoded-literal rendering** — a later template family, `policy-templates/scope@3`, and one
+   deliberate artifact-hash break.
 
 5. **Complete generated-suite reason agreement.** The golden transfer fixture's generated suite
    (`contracts/differential/tests/generated_suite.rs`) now replays every constraint-derived case

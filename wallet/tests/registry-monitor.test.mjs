@@ -56,7 +56,7 @@ test('each exit status is read with its meaning, as the governance guide tabulat
   }
 });
 
-const FAMILY = 'policy-templates/scope@1';
+const FAMILY = 'policy-templates/scope@2';
 
 test('the generated policy\'s template family is watched with --template, and its revocation is reported as the family', async (t) => {
   const revoked = [{ watched: { template_family: FAMILY }, capability: `template/${FAMILY}`, reason: 'template pack withdrawn',
@@ -71,7 +71,7 @@ test('the generated policy\'s template family is watched with --template, and it
   assert.equal(a[a.indexOf('--template') + 1], FAMILY);
   assert.equal(a.filter((x) => x === '--wasm-hash').length, 2);
   // A name the registry would not accept as a family is never passed to the CLI.
-  for (const bad of ['', 'scope family', 'x'.repeat(129), 'policy-templates/scope@1\n--wasm-hash', 7]) {
+  for (const bad of ['', 'scope family', 'x'.repeat(129), 'policy-templates/scope@2\n--wasm-hash', 7]) {
     await assert.rejects(() => toolchain.registryMonitor({ wasmHashes: [ACCOUNT_WASM], templates: [bad] }), /refused/, String(bad));
   }
 });

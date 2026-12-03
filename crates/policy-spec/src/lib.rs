@@ -1637,7 +1637,7 @@ pub mod fixtures {
                     },
                     PolicyRef::Generated {
                         kind: "gen:scope+count".to_string(),
-                        template_family: "policy-templates/scope@1".to_string(),
+                        template_family: "policy-templates/scope@2".to_string(),
                         capability_schema: sha256(b"fixture-template-capability"),
                     },
                 ],
@@ -2629,7 +2629,7 @@ mod tests {
     #[test]
     fn template_family_and_metadata_are_bounded_source_safe_text() {
         for bad in [
-            "scope@1\n#![cfg(any())]".to_string(),
+            "scope@2\n#![cfg(any())]".to_string(),
             "scope with spaces".to_string(),
             "a".repeat(65),
         ] {

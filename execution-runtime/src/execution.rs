@@ -8,7 +8,9 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signer as _, SigningKey};
 use ozpb_api_types::DryRunInput;
-use ozpb_domain::{canonical_hash, domains, pinned_upstream::OZ_SMART_ACCOUNT_WASM, Hash32};
+use ozpb_domain::{
+    canonical_hash, domains, pinned_upstream::OZ_SMART_ACCOUNT_WASM, policy_errors, Hash32,
+};
 use ozpb_evaluator::ArgValue;
 use ozpb_harness::{Case, MutationClass};
 use ozpb_policy_spec::{
@@ -685,12 +687,12 @@ pub(crate) fn expected_error(class: MutationClass, code: u32, account: bool) -> 
             | MutationClass::StrictSetMutation,
             true,
         ) => code == 3016,
-        (MutationClass::ZeroSigners, false) => code == 1,
+        (MutationClass::ZeroSigners, false) => code == policy_errors::ZERO_SIGNERS,
         (MutationClass::WrongSigner | MutationClass::SignerBoundary, false) => {
-            matches!(code, 1..=3)
+            (policy_errors::ZERO_SIGNERS..=policy_errors::SIGNER_SET_DIVERGED).contains(&code)
         }
-        (MutationClass::StrictSetMutation, false) => code == 3,
-        (MutationClass::DifferentFunction, false) => code == 5,
+        (MutationClass::StrictSetMutation, false) => code == policy_errors::SIGNER_SET_DIVERGED,
+        (MutationClass::DifferentFunction, false) => code == policy_errors::FUNCTION_NOT_ALLOWED,
         (
             MutationClass::ArgEquality
             | MutationClass::NumericBoundary
@@ -699,10 +701,10 @@ pub(crate) fn expected_error(class: MutationClass, code: u32, account: bool) -> 
             | MutationClass::TypeConfusion
             | MutationClass::TupleCrossProduct,
             false,
-        ) => code == 6,
-        (MutationClass::CallCountBoundary, false) => code == 7,
-        (MutationClass::MissingState, false) => code == 8,
-        (MutationClass::TimeBoundary, false) => code == 9,
+        ) => code == policy_errors::NO_TUPLE_MATCHED,
+        (MutationClass::CallCountBoundary, false) => code == policy_errors::CALL_COUNT_EXCEEDED,
+        (MutationClass::MissingState, false) => code == policy_errors::MISSING_STATE,
+        (MutationClass::TimeBoundary, false) => code == policy_errors::RULE_EXPIRED,
         _ => false,
     }
 }
@@ -1080,7 +1082,7 @@ pub fn execute(
                     Mutation::DoubleContext,
                     None,
                 )?;
-                partial_rollback_refused = matches!(partial.result, Err(Ok(e)) if e == soroban_sdk::Error::from_contract_error(7))
+                partial_rollback_refused = matches!(partial.result, Err(Ok(e)) if e == soroban_sdk::Error::from_contract_error(policy_errors::CALL_COUNT_EXCEEDED))
                     && partial.policy_attributed;
                 partial_rollback_preserved_counter = partial.before == partial.after
                     && partial.counter_before == Some(index)
@@ -1110,7 +1112,7 @@ pub fn execute(
             Mutation::None,
             None,
         )?;
-        let overflow_refused = matches!(overflow.result, Err(Ok(e)) if e == soroban_sdk::Error::from_contract_error(7))
+        let overflow_refused = matches!(overflow.result, Err(Ok(e)) if e == soroban_sdk::Error::from_contract_error(policy_errors::CALL_COUNT_EXCEEDED))
             && overflow.policy_attributed;
         let overflow_rolled_back = overflow.before == overflow.after;
         let counter_after =
@@ -1146,6 +1148,38 @@ pub fn execute(
         provenance: "fresh_local_candidate_boundary_states; counter seeds and ledgers are synthetic; no wallet ownership or live state claim".into(),
         cases: results, controls, stateful, required_classes: ozpb_harness::expected_classes(&input.spec).remove(&input.job.request.candidate.rule_index).ok_or("coverage requirements")?, passed, complete: false,
     })
+}
+
+/// The worker's refusal table is the coordinator's: the toolkit and the wallet hold their own
+/// copies to `docs/examples/native-refusal-vectors.json`, and so does this one, so a refusal the
+/// worker counts is one both of them count.
+#[cfg(test)]
+mod refusal_vectors {
+    use super::*;
+
+    #[test]
+    fn expected_errors_match_the_shared_vectors() {
+        let vectors: serde_json::Value = serde_json::from_str(include_str!(
+            "../../docs/examples/native-refusal-vectors.json"
+        ))
+        .unwrap();
+        for class in vectors["classes"].as_array().unwrap() {
+            for enforcer in vectors["enforcers"].as_array().unwrap() {
+                for code in vectors["codes"].as_array().unwrap() {
+                    let tuple = serde_json::json!([class, enforcer, code]);
+                    assert_eq!(
+                        expected_error(
+                            serde_json::from_value(class.clone()).unwrap(),
+                            code.as_u64().unwrap() as u32,
+                            enforcer == "account",
+                        ),
+                        vectors["allowed"].as_array().unwrap().contains(&tuple),
+                        "{tuple}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1231,7 +1265,7 @@ mod protocol30_compatibility {
             )
             .unwrap();
         assert!(
-            matches!(&denied.result,Err(Ok(error)) if *error == soroban_sdk::Error::from_contract_error(6)),
+            matches!(&denied.result,Err(Ok(error)) if *error == soroban_sdk::Error::from_contract_error(policy_errors::NO_TUPLE_MATCHED)),
             "{:?}",
             denied.result
         );

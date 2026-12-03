@@ -1,9 +1,9 @@
 {
   "snapshot": {
     "schema": "registry/v1",
-    "version": "7",
-    "log_index": "7",
-    "previous_root": "92d18f90b6cace23974118f90e9bb0d6f5e0aaedbaec09ca67b15206647dbbb8",
+    "version": "8",
+    "log_index": "8",
+    "previous_root": "8874c4e03f7dd47d2cdc197e56f4317a5c8edb69e8571a3df383bd15f17b48eb",
     "network_id": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
     "valid_from_unix": "-9223372036854775808",
     "expires_at_unix": "9223372036854775807",
@@ -97,7 +97,26 @@
           "le_i128",
           "range_i128"
         ],
-        "review_reference": "Development-registry entry, not a review: no completed security review covers this template family's code generation (crates/codegen), and anyone can sign with this snapshot's development root. Version 7 adds range_i128 to its declared constraint kinds."
+        "review_reference": "Superseded by policy-templates/scope@2 and not emitted: the toolkit neither generates this family nor recognizes a policy built from it, and does not read its refusal codes (1-11). Development-registry entry, not a review; anyone can sign with this snapshot's development root."
+      },
+      "policy-templates/scope@2": {
+        "capability_schema": "dc0077f15384c5488892d405162c196ff3b708e46f565a79d3b6ad12fde7019e",
+        "signer_predicates": [
+          "all_of",
+          "any_of",
+          "any_of_current_rule_signers",
+          "threshold"
+        ],
+        "constraint_kinds": [
+          "any_value",
+          "eq_address",
+          "eq_i128",
+          "eq_scval",
+          "ge_i128",
+          "le_i128",
+          "range_i128"
+        ],
+        "review_reference": "Development-registry entry, not a review: no completed security review covers this template family's code generation (crates/codegen), and anyone can sign with this snapshot's development root. Version 8 adds this family: the scope@1 templates with their refusal codes moved to 3900-3910, the block OpenZeppelin's stellar-contracts leaves to smart-account policies built outside it."
       }
     },
     "revocations": {
@@ -108,6 +127,6 @@
     }
   },
   "signatures": {
-    "legacy": "7497f4e6452c59697caea3e20da4182794f535af2b86d87dc739567cea040785e5be061a0e0ef093f2f20378b27a3b6c2032882e5d2988ff2021a1e0b66dd40e"
+    "legacy": "d61be803d7dc171abd80a0b538705f5d04db85a02e325e80369bf9c5b2f89324831d7ebc4e0ab7cfd06556866282d7c7890c773e4b5762961b48ce550f44ec0f"
   }
 }

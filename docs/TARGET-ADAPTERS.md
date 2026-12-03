@@ -74,9 +74,10 @@ The current W3 harness requires decisions schema v2 with
 it is never refreshed during synthesis. The harness rejects a widened or changed deadline,
 including an explicit user any-value override, and synthesis refuses that override under this
 binding too, since version 2 keeps the deadline exact. Deadline-plus-one and `u64::MAX` are simulation-only denials
-attributed to the router rule's policy (`#6`). Current evidence uses control set 4; historical
-v1/set-3 open-deadline evidence keeps its original permit interpretation. The first live run
-through this binding, on 30 October 2026, observed both deadline denials with that code, as
+attributed to the router rule's policy (`#3905`, `NoTupleMatched`). Current evidence uses control
+set 4; historical v1/set-3 open-deadline evidence keeps its original permit interpretation. The
+first live run through this binding, on 30 October 2026, observed both deadline denials as that
+refusal, then numbered `#6` by template family `policy-templates/scope@1`, as
 controls and as derived suite cases
 ([testnet evidence, section 17](TESTNET-EVIDENCE-TRANCHE-2.md#17-controlled-soroswap-exact-deadline-run-30-october-2026)),
 and the 1 November 2026 run at `86854cee` did again ([section 23](TESTNET-EVIDENCE-TRANCHE-2.md#23-controlled-soroswap-exact-deadline-run-1-november-2026)).

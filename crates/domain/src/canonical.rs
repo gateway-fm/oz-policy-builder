@@ -77,7 +77,7 @@
 //! fits `Symbol`'s charset and 32-byte limit — and holding it to that limit is useful, since it
 //! fails loudly on a name no `ScVal` could carry. A map *key* is data: this project's maps are
 //! keyed by 64-character hex hashes, 56-character strkeys, and template families like
-//! `policy-templates/scope@1`, none of which are legal `Symbol`s. Keys are therefore encoded by
+//! `policy-templates/scope@2`, none of which are legal `Symbol`s. Keys are therefore encoded by
 //! the same rules as any other value, which makes them `String`s here.
 //!
 //! **`Option` is wrapped rather than flattened.** Soroban's own convention maps `None` to `Void`
@@ -635,7 +635,7 @@ mod tests {
         // holding `/` and `@`. Neither is a legal Symbol, so a rule that made map keys Symbols
         // would be unable to encode this project's own structures.
         let mut m = BTreeMap::new();
-        m.insert("policy-templates/scope@1".to_string(), 1u32);
+        m.insert("policy-templates/scope@2".to_string(), 1u32);
         m.insert("a".repeat(64), 2u32);
         let got = expect(&m);
         let ScVal::Map(Some(entries)) = got else {

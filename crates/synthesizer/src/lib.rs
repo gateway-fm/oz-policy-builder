@@ -689,8 +689,8 @@ pub fn synthesize(
             WideningBound::LeI128 { max } => Some((
                 format!("the cap at {max}"),
                 format!(
-                    "a range (range_i128, such as 0..={max}; needs development registry version 7 \
-                     or later)"
+                    "a range (range_i128, such as 0..={max}; the registry must list this \
+                     constraint for the template family)"
                 ),
             )),
             WideningBound::RangeI128 { min, max } if starts_at_the_type_minimum(min) => Some((
@@ -1572,8 +1572,8 @@ mod tests {
             account: account_record(),
             registry_snapshot: sha256(b"registry"),
             spending_limit_capability: Some(pinned_upstream::OZ_SPENDING_LIMIT_POLICY_WASM),
-            template_family: "policy-templates/scope@1".to_string(),
-            template_capability_schema: sha256(b"policy-templates/scope@1:capability-algebra"),
+            template_family: "policy-templates/scope@2".to_string(),
+            template_capability_schema: sha256(b"policy-templates/scope@2:capability-algebra"),
             adapters: vec![],
         }
     }
@@ -1648,7 +1648,7 @@ mod tests {
             matches!(&rule.policies[0], PolicyRef::Reviewed { kind, .. } if kind == "oz:spending_limit")
         );
         assert!(
-            matches!(&rule.policies[1], PolicyRef::Generated { template_family, .. } if template_family == "policy-templates/scope@1")
+            matches!(&rule.policies[1], PolicyRef::Generated { template_family, .. } if template_family == "policy-templates/scope@2")
         );
 
         // Evidence mapping present.
@@ -2931,9 +2931,9 @@ mod tests {
                 "widening {contract}/transfer arg {arg}: floor: the cap at 1000000000 on this \
                  signed amount sets no floor, so every smaller value passes it, negative amounts \
                  included; {refusal}. Bound both ends instead with a range (range_i128, such as \
-                 0..=1000000000; needs development registry version 7 or later), or acknowledge \
-                 the open floor (no_floor_acknowledged, only on the user's explicit acceptance), \
-                 or keep the argument exact"
+                 0..=1000000000; the registry must list this constraint for the template family), \
+                 or acknowledge the open floor (no_floor_acknowledged, only on the user's \
+                 explicit acceptance), or keep the argument exact"
             ))
         };
         let acknowledged = |contract: &str, arg: u32, refusal: &str| {
@@ -4210,8 +4210,8 @@ pub mod fixtures {
             },
             registry_snapshot: sha256(b"dev-registry-snapshot"),
             spending_limit_capability: Some(pinned_upstream::OZ_SPENDING_LIMIT_POLICY_WASM),
-            template_family: "policy-templates/scope@1".to_string(),
-            template_capability_schema: sha256(b"policy-templates/scope@1:capability-algebra"),
+            template_family: "policy-templates/scope@2".to_string(),
+            template_capability_schema: sha256(b"policy-templates/scope@2:capability-algebra"),
             adapters: vec![],
         }
     }

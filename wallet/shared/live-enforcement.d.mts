@@ -43,7 +43,7 @@ export interface DenyVerdict extends Ledgers {
   readonly outcome: 'deny';
   readonly reason: 'policy_denied';
   readonly enforcer: string;
-  readonly code: 6;
+  readonly code: typeof POLICY_NO_TUPLE_MATCHED;
   readonly host: string;
 }
 export type FailureReason =
@@ -79,7 +79,8 @@ export interface RawLiveSimulation {
   readonly restorePreamble?: unknown;
 }
 export const HELPER_ERROR_CODES: readonly number[];
-export const POLICY_NO_TUPLE_MATCHED: 6;
+/** `POLICY_ERRORS.NoTupleMatched` (shared/policy-errors.mjs). */
+export const POLICY_NO_TUPLE_MATCHED: 3905;
 export function liveCase(intent: unknown): LiveCase;
 export function helperCall(intent: unknown): xdr.InvokeContractArgs;
 export function transferCall(intent: unknown): xdr.InvokeContractArgs;

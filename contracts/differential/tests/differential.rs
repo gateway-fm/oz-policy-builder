@@ -39,15 +39,15 @@ mod ev {
 
 fn expected_code(reason: &ev::DenyReason) -> u32 {
     match reason {
-        ev::DenyReason::ZeroSigners => 1,
-        ev::DenyReason::PredicateUnsatisfied => 2,
-        ev::DenyReason::SignerSetDiverged => 3,
-        ev::DenyReason::NoMatchingRule => 4, // TargetMismatch at the policy level
-        ev::DenyReason::FunctionNotAllowed => 5,
-        ev::DenyReason::NoTupleMatched => 6,
-        ev::DenyReason::CallCountExceeded => 7,
-        ev::DenyReason::MissingState => 8,
-        ev::DenyReason::RuleExpired => 9,
+        ev::DenyReason::ZeroSigners => 3900,
+        ev::DenyReason::PredicateUnsatisfied => 3901,
+        ev::DenyReason::SignerSetDiverged => 3902,
+        ev::DenyReason::NoMatchingRule => 3903, // TargetMismatch at the policy level
+        ev::DenyReason::FunctionNotAllowed => 3904,
+        ev::DenyReason::NoTupleMatched => 3905,
+        ev::DenyReason::CallCountExceeded => 3906,
+        ev::DenyReason::MissingState => 3907,
+        ev::DenyReason::RuleExpired => 3908,
     }
 }
 
@@ -145,7 +145,7 @@ impl World {
 }
 
 fn code_of(err: Error) -> u32 {
-    for c in 1..=11u32 {
+    for c in 3900..=3910u32 {
         if err == Error::from_contract_error(c) {
             return c;
         }
@@ -630,7 +630,7 @@ fn install_is_the_only_initializer_and_double_install_fails() {
     let rule = w.rule(&[&delegate()]);
     let res = w.client.try_install(&0u32, &rule, &w.account);
     match res {
-        Err(Ok(err)) => assert_eq!(code_of(err), 10, "AlreadyInstalled"),
+        Err(Ok(err)) => assert_eq!(code_of(err), 3909, "AlreadyInstalled"),
         other => panic!("double install must fail: {other:?}"),
     }
 }
@@ -641,7 +641,7 @@ fn uninstall_obeys_upstream_lifecycle_and_reinstall_resets_state() {
     let rule = w.rule(&[&delegate()]);
 
     match w.client.try_uninstall(&rule, &w.account) {
-        Err(Ok(err)) => assert_eq!(code_of(err), 11, "NotInstalled"),
+        Err(Ok(err)) => assert_eq!(code_of(err), 3910, "NotInstalled"),
         other => panic!("uninstall before install must fail: {other:?}"),
     }
 
@@ -650,7 +650,7 @@ fn uninstall_obeys_upstream_lifecycle_and_reinstall_resets_state() {
     assert_eq!(w.enforce(&ctx, &[&delegate()], &[&delegate()]), Ok(()));
     w.client.uninstall(&rule, &w.account);
     match w.client.try_uninstall(&rule, &w.account) {
-        Err(Ok(err)) => assert_eq!(code_of(err), 11, "NotInstalled"),
+        Err(Ok(err)) => assert_eq!(code_of(err), 3910, "NotInstalled"),
         other => panic!("repeated uninstall must fail: {other:?}"),
     }
 
@@ -665,7 +665,7 @@ fn uninstall_obeys_upstream_lifecycle_and_reinstall_resets_state() {
     }
     assert_eq!(
         w.enforce(&ctx, &[&delegate()], &[&delegate()]),
-        Err(7),
+        Err(3906),
         "the fresh installation still enforces its own cap"
     );
 }
@@ -687,7 +687,7 @@ fn installation_markers_are_isolated_by_account_and_rule() {
     w.client.uninstall(&rule0, &w.account);
     for (rule, account) in [(&rule1, &w.account), (&rule0, &account2)] {
         match w.client.try_install(&0u32, rule, account) {
-            Err(Ok(err)) => assert_eq!(code_of(err), 10, "AlreadyInstalled"),
+            Err(Ok(err)) => assert_eq!(code_of(err), 3909, "AlreadyInstalled"),
             other => panic!("independent installation was disturbed: {other:?}"),
         }
     }

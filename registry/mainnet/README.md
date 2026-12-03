@@ -8,11 +8,12 @@ per version. The procedure that produces and checks it is
 **Nothing here is signed, and nothing here is trusted yet.**
 
 - `v0001.draft.json` is the **draft, unsigned** genesis. It is derived from the development
-  registry's version 7 (`crates/registry/tests/mainnet_draft.rs` checks that it still is) and
+  registry's version 8 (`crates/registry/tests/mainnet_draft.rs` checks that it still is) and
   holds only reviewed code that is byte-identical on every network: OpenZeppelin's multisig smart
   account built at v0.7.3 with its bounded scan protocol and method inventory, the ed25519 and
-  WebAuthn (passkey) verifiers, the spending-limit policy, and the `policy-templates/scope@1`
-  template pack. It keeps the revocation of the v0.7.2 account (GHSA-jpg9-m7w4-c7wc) and carries
+  WebAuthn (passkey) verifiers, the spending-limit policy, and the `policy-templates/scope@2`
+  template pack, the one the generator emits. It leaves out `policy-templates/scope@1`, which
+  version 8 keeps listed as superseded: no mainnet policy was built from it. It keeps the revocation of the v0.7.2 account (GHSA-jpg9-m7w4-c7wc) and carries
   no target-adapter binding: the development registry's Soroswap binding is a testnet-only
   assertion about the testnet router's code. The review references are carried over from the
   development registry except the template pack's, which is pending text beginning

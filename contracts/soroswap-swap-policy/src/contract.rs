@@ -15,43 +15,48 @@ use stellar_accounts::{
 /// Every reason this policy can refuse an authorization, an install or an
 /// uninstall.
 ///
-/// The numbering is the published deny-reason contract rather than a position
-/// in a range: a code identifies one refusal, an independently written
-/// reference evaluator asserts the same mapping, and every variant is declared
-/// in every generated policy whatever its rule's shape — so a reader can read a
-/// code the same way across artifacts.
+/// The codes are 3900-3910, in the block OpenZeppelin's stellar-contracts
+/// leaves to smart-account policies built outside that library (3900-3999, in
+/// the Error Codes section of its Architecture.md). Every such policy shares
+/// that block, so a code names a reason only together with the contract that
+/// raised it.
+///
+/// A code identifies one refusal, an independently written reference evaluator
+/// asserts the same mapping, and every variant is declared in every generated
+/// policy whatever its rule's shape — so a reader can read a code the same way
+/// across artifacts of this template family.
 #[contracterror]
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[repr(u32)]
 pub enum PolicyError {
     /// No signer authenticated this authorization. The account defers signer
     /// validation to its policies, so an empty set has to be refused here.
-    ZeroSigners = 1,
+    ZeroSigners = 3900,
     /// The authenticated signers do not satisfy the rule's signer predicate.
-    PredicateUnsatisfied = 2,
+    PredicateUnsatisfied = 3901,
     /// The context rule's live signer set is no longer the one compiled in, so
     /// the grant a reader approved is not the grant being exercised.
-    SignerSetDiverged = 3,
+    SignerSetDiverged = 3902,
     /// The invoked contract is not the one this policy is scoped to.
-    TargetMismatch = 4,
+    TargetMismatch = 3903,
     /// The invoked function is not one of the allowed calls, or the
     /// authorization is not a contract invocation at all.
-    FunctionNotAllowed = 5,
+    FunctionNotAllowed = 3904,
     /// The arguments satisfy no allowed call tuple: arity, a constraint, or
     /// both.
-    NoTupleMatched = 6,
+    NoTupleMatched = 3905,
     /// This installation has used every call its cap allows. The count never
     /// resets within an installation.
-    CallCountExceeded = 7,
+    CallCountExceeded = 3906,
     /// State this policy owns for the (smart account, context rule) is absent.
     /// Missing state denies rather than reading as zero.
-    MissingState = 8,
+    MissingState = 3907,
     /// The ledger is past the rule's validity window.
-    RuleExpired = 9,
+    RuleExpired = 3908,
     /// The policy is already installed for this (smart account, context rule).
-    AlreadyInstalled = 10,
+    AlreadyInstalled = 3909,
     /// The policy is not installed for this (smart account, context rule).
-    NotInstalled = 11,
+    NotInstalled = 3910,
 }
 
 // ################## STORAGE KEYS ##################

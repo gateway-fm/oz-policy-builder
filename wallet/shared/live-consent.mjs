@@ -18,6 +18,7 @@ import { networkById, stroopsText } from './networks.mjs';
 import { installCall } from './assembly.mjs';
 import { decodeBase64Url } from './base64url.mjs';
 import { liveCase } from './live-enforcement.mjs';
+import { POLICY_ERRORS } from './policy-errors.mjs';
 
 /** The reviewed helper Wasm (`EXPECTED_HELPER_HASH` in execution-runtime/tests/atomic_helper.rs). */
 export const LIVE_HELPER_WASM = 'e9cd36e7b50b16058eca683bf653ebc64dd647f957b40a9593988a989aae9cdf';
@@ -198,7 +199,7 @@ export function consentDisplay(cases, { currentLedger, operatorFunded = false })
       owner_signs: { contract: permit.account, function: 'add_context_rule', context: `CallContract(${SAC})`, name: permit.rule_name,
         valid_until: permit.valid_until_ledger, signers: [`Delegated(${permit.delegate})`], policies: [permit.policy],
         context_rule_ids: [permit.owner_rule_id], authenticator: 'owner passkey' },
-      cases: [call(permit, LIVE_CASES[0], 'permit'), call(denial, LIVE_CASES[1], 'deny (NoTupleMatched, code 6)')],
+      cases: [call(permit, LIVE_CASES[0], 'permit'), call(denial, LIVE_CASES[1], `deny (NoTupleMatched, code ${POLICY_ERRORS.NoTupleMatched})`)],
       warning: `Until ledger ${n}, these signatures are real and submittable. Your passkey signature alone is a complete installation `
         + `of rule "${permit.rule_name}" on account ${permit.account}: submitted, it would give the delegate ${permit.delegate}, `
         + (agent ? 'the agent\'s own key, which the agent holds and this backend holds from the operator\'s file, '

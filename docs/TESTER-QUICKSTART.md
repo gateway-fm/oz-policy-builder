@@ -96,7 +96,7 @@ passkey. When the page offers installation (it waits for the live check's signat
 
 **6. Monitor, use, revoke.** `Check installed grant now` should report `unchanged`.
 `Pay with the automation key` makes the payment with no passkey; `Try the same payment again` must
-be refused by the call cap, code 7. Finish with `Prepare revocation` and the passkey, then
+be refused by the call cap, code 3906. Finish with `Prepare revocation` and the passkey, then
 **Disconnect Claude**.
 
 Agent only, without the wallet: [MCP walkthrough §1](MCP-WALKTHROUGH.md#1-use-the-server-and-skill-with-claude-code).

@@ -22,9 +22,9 @@ fn roots() -> RootPolicy {
     }
 }
 
-/// A production-shaped genesis: the development v6 capabilities as version 1 of a new chain.
+/// A production-shaped genesis: the current development capabilities as version 1 of a new chain.
 fn genesis() -> RegistrySnapshot {
-    let mut snapshot = dev::account_advisory_successor(network()).unwrap();
+    let mut snapshot = dev::scope_v2_template_successor(network()).unwrap();
     snapshot.version = 1;
     snapshot.log_index = 1;
     snapshot.previous_root = None;
@@ -955,7 +955,7 @@ fn each_checkpoint_field_mismatch_is_refused_alone() {
 #[test]
 fn monitoring_reports_a_revoked_watched_template_family() {
     let chain = chain();
-    let family = "policy-templates/scope@1";
+    let family = "policy-templates/scope@2";
     let mut revoke = changes(2_500, 6_000);
     revoke.revocations.insert(
         format!("template/{family}"),
@@ -1052,7 +1052,7 @@ fn a_watch_item_the_head_does_not_know_is_an_error() {
         2_600,
         0,
         &[
-            Watched::TemplateFamily("policy-templates/scope@1".to_string()),
+            Watched::TemplateFamily("policy-templates/scope@2".to_string()),
             Watched::Code(revoked_hash()),
         ],
     )
@@ -1063,12 +1063,12 @@ fn a_watch_item_the_head_does_not_know_is_an_error() {
 #[test]
 fn a_watched_template_family_must_be_a_valid_family_name() {
     assert_eq!(
-        Watched::template_family("policy-templates/scope@1").unwrap(),
-        Watched::TemplateFamily("policy-templates/scope@1".to_string())
+        Watched::template_family("policy-templates/scope@2").unwrap(),
+        Watched::TemplateFamily("policy-templates/scope@2".to_string())
     );
     for bad in [
         "",
-        " policy-templates/scope@1",
+        " policy-templates/scope@2",
         "policy templates",
         "family\n",
     ] {

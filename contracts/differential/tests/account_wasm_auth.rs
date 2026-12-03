@@ -129,7 +129,7 @@ fn pinned_account_wasm_full_authorization() {
     assert_eq!(
         policy_hash,
         ozpb_domain::Hash32::from_hex(
-            "03f5e8014d3aefda64ab830c58e7a124211e432ddb5363653dd71acf4c08afba"
+            "0a56773fa0e294cc1d26811567ef8ed3f0f67b9f391734970d661120f1a78ca0"
         )
         .unwrap()
         .0,
@@ -237,7 +237,7 @@ fn pinned_account_wasm_full_authorization() {
     let denied = harness.check_auth(2, 400, &payload, &payload);
     assert_eq!(
         denied,
-        Err(Ok(soroban_sdk::Error::from_contract_error(7))),
+        Err(Ok(soroban_sdk::Error::from_contract_error(3906))),
         "N+1 context must be denied"
     );
     assert_eq!(remaining_calls(&env, &policy, &account), 1);
@@ -248,7 +248,7 @@ fn pinned_account_wasm_full_authorization() {
     let denied = harness.check_auth(1, 402, &payload, &payload);
     assert_eq!(
         denied,
-        Err(Ok(soroban_sdk::Error::from_contract_error(7))),
+        Err(Ok(soroban_sdk::Error::from_contract_error(3906))),
         "N+1 call must be denied"
     );
     assert_eq!(remaining_calls(&env, &policy, &account), 0);

@@ -73,7 +73,7 @@ use stellar_accounts::smart_account::{AuthPayload, ContextRule, ContextRuleType,
 const PASSPHRASE: &str = "Test SDF Network ; September 2015";
 /// The reviewed generated policy: the golden subscription spec with the fixed test signer.
 const REVIEWED_POLICY_WASM: &str =
-    "03f5e8014d3aefda64ab830c58e7a124211e432ddb5363653dd71acf4c08afba";
+    "0a56773fa0e294cc1d26811567ef8ed3f0f67b9f391734970d661120f1a78ca0";
 /// Compiled into that policy, as in `differential.rs`.
 const VALID_UNTIL: u32 = 4_223_456;
 const MAX_CALLS: u32 = 12;
@@ -81,12 +81,12 @@ const AMOUNT: i128 = 500_000_000;
 const START: u32 = 1_000;
 
 // Policy refusals (`PolicyError` in the generated contract).
-const PREDICATE_UNSATISFIED: u32 = 2;
-const SIGNER_SET_DIVERGED: u32 = 3;
-const CALL_COUNT_EXCEEDED: u32 = 7;
-const MISSING_STATE: u32 = 8;
-const RULE_EXPIRED: u32 = 9;
-const ALREADY_INSTALLED: u32 = 10;
+const PREDICATE_UNSATISFIED: u32 = 3901;
+const SIGNER_SET_DIVERGED: u32 = 3902;
+const CALL_COUNT_EXCEEDED: u32 = 3906;
+const MISSING_STATE: u32 = 3907;
+const RULE_EXPIRED: u32 = 3908;
+const ALREADY_INSTALLED: u32 = 3909;
 // Account refusals (`SmartAccountError`, stellar-accounts 0.7.3).
 const CONTEXT_RULE_NOT_FOUND: u32 = 3000;
 /// A rule is expired, scoped elsewhere, or (policy-free) lacks a signer.

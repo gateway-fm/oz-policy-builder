@@ -117,7 +117,7 @@
       },
       "name": "soroswap-swap",
       "network_id": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
-      "registry_snapshot": "8874c4e03f7dd47d2cdc197e56f4317a5c8edb69e8571a3df383bd15f17b48eb",
+      "registry_snapshot": "b68db157fc749f76f4f7cb8a30ca4ddad80134e69a08f24be5bf618626b3824a",
       "rules": [
         {
           "allowed_calls": [
@@ -209,9 +209,9 @@
           "policies": [
             {
               "generated": {
-                "capability_schema": "15fbc6fa21090cba820dc97afbf9a0b2f4402016646dae87a2ec8a3839d17e61",
+                "capability_schema": "dc0077f15384c5488892d405162c196ff3b708e46f565a79d3b6ad12fde7019e",
                 "kind": "gen:scope+count",
-                "template_family": "policy-templates/scope@1"
+                "template_family": "policy-templates/scope@2"
               }
             }
           ],
@@ -289,9 +289,9 @@
           "policies": [
             {
               "generated": {
-                "capability_schema": "15fbc6fa21090cba820dc97afbf9a0b2f4402016646dae87a2ec8a3839d17e61",
+                "capability_schema": "dc0077f15384c5488892d405162c196ff3b708e46f565a79d3b6ad12fde7019e",
                 "kind": "gen:scope+count",
-                "template_family": "policy-templates/scope@1"
+                "template_family": "policy-templates/scope@2"
               }
             }
           ],
@@ -315,7 +315,7 @@
         "registry_resolution": "stellar-accounts@0.7.3 (registry entry 203e2970d9fed24fb5fca2e0aeebb3c1e4648b76dd6601567178e6474c9fec6f)"
       }
     },
-    "spec_hash": "2244e1a09580c274ebc7bc1d2c73d8d1b6c6b259098efd278e08a16b9cf80e44",
+    "spec_hash": "f88f337680312f73b420b90774fdcafbe79bec193f7d8c03276cceb5462b42ae",
     "rationale": [
       "permission bundle: 2 independent rules (one per contract); ordering and dependency between them are NOT enforced",
       "CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD/swap_exact_tokens_for_tokens arg 0: adapter 'soroswap-router@2' derived a code-hash-bound widening from its reviewed argument role (valid only while the target's code hash holds)",

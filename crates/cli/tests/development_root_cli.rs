@@ -18,7 +18,7 @@ fn mainnet() -> ozpb_domain::NetworkId {
 
 /// A mainnet snapshot signed with the development key, as anyone could sign one.
 fn signed_mainnet_snapshot() -> ozpb_registry::SignedSnapshot {
-    let snapshot = ozpb_registry::dev::account_advisory_successor(mainnet()).unwrap();
+    let snapshot = ozpb_registry::dev::scope_v2_template_successor(mainnet()).unwrap();
     ozpb_registry::sign_snapshot(&ozpb_registry::dev::dev_signing_key(), snapshot).unwrap()
 }
 
@@ -85,7 +85,7 @@ fn synthesize_refuses_the_development_root_for_mainnet() {
         "--decisions".as_ref(),
         repo().join("docs/examples/decisions.json").as_os_str(),
         "--template-family".as_ref(),
-        "policy-templates/scope@1".as_ref(),
+        "policy-templates/scope@2".as_ref(),
     ]);
     assert_refused(&output, "synthesize");
 }

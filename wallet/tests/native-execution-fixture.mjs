@@ -36,7 +36,7 @@ export function nativeFixture({ maxCalls = 2, accountAddress = vector.binding.ac
     const permitted = outcome.expected === 'permit';
     return { case_id: `case:${index}`, label: outcome.label, class: outcome.class, expected_permit: permitted,
       permitted, agree: true, refusal_contract: permitted ? null : (index === 2 ? binding.account_address : policyAddress),
-      refusal_code: [null, 5, 3016, 6, 1, 6][index], state_before_hash: H('a'), state_after_hash: permitted ? H('b') : H('a'),
+      refusal_code: [null, 3904, 3016, 3905, 3900, 3905][index], state_before_hash: H('a'), state_after_hash: permitted ? H('b') : H('a'),
       state_changed: permitted, ledger: 1000, counter_seed: maxCalls === null ? null : 0, counter_before: maxCalls === null ? null : 0,
       counter_after: maxCalls === null ? null : permitted ? 1 : 0 };
   });

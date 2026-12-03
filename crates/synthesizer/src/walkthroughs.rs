@@ -121,8 +121,8 @@ fn base_input(bundle: RecordingBundle) -> SynthesisInput {
         account: account_record(),
         registry_snapshot: sha256(b"dev-registry-snapshot"),
         spending_limit_capability: Some(pinned_upstream::OZ_SPENDING_LIMIT_POLICY_WASM),
-        template_family: "policy-templates/scope@1".to_string(),
-        template_capability_schema: sha256(b"policy-templates/scope@1:capability-algebra"),
+        template_family: "policy-templates/scope@2".to_string(),
+        template_capability_schema: sha256(b"policy-templates/scope@2:capability-algebra"),
         adapters: vec![],
     }
 }

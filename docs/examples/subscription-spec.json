@@ -88,7 +88,7 @@
         {
           "generated": {
             "kind": "gen:scope+count",
-            "template_family": "policy-templates/scope@1",
+            "template_family": "policy-templates/scope@2",
             "capability_schema": "a55943f73b7773367b40aec517187fa4a1e7e8930e0da704a21f802fd55f0b35"
           }
         }

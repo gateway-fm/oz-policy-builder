@@ -14,8 +14,8 @@ use ozpb_api_types::{
     DryRunLayerStatus as Status, DryRunOutput, DryRunStatefulResult,
 };
 use ozpb_domain::{
-    canonical_hash, canonical_hash_of, domains, pinned_upstream::OZ_SMART_ACCOUNT_WASM, NetworkId,
-    TargetCapture,
+    canonical_hash, canonical_hash_of, domains, pinned_upstream::OZ_SMART_ACCOUNT_WASM,
+    policy_errors, NetworkId, TargetCapture,
 };
 use ozpb_harness::{Case, EvidenceReport, MutationClass};
 use ozpb_policy_spec::{PolicyRef, PolicySpec, PredicateKind, SignerSpec, StateSpec};
@@ -979,8 +979,9 @@ fn reference(preparation: &DryRunOutput) -> Option<Reference> {
 }
 
 /// Whether a refusal is the error the class predicts, from the contract that raises it. The
-/// numbering is the generated policy's published deny-reason contract and the pinned account's
-/// own errors; the worker applies the same table, and this is the coordinator's own copy.
+/// numbering is the generated policy's deny-reason contract (`ozpb_domain::policy_errors`) and
+/// the pinned account's own errors; the worker applies the same mapping, and this is the
+/// coordinator's own copy of it.
 fn predicted_refusal(class: MutationClass, enforcer: DryRunEnforcer, code: u32) -> bool {
     use MutationClass as C;
     match (class, enforcer) {
@@ -990,10 +991,16 @@ fn predicted_refusal(class: MutationClass, enforcer: DryRunEnforcer, code: u32) 
         (C::WrongSigner | C::SignerBoundary | C::StrictSetMutation, DryRunEnforcer::Account) => {
             code == ACCOUNT_UNAUTHORIZED_SIGNER
         }
-        (C::ZeroSigners, DryRunEnforcer::Policy) => code == 1,
-        (C::WrongSigner | C::SignerBoundary, DryRunEnforcer::Policy) => (1..=3).contains(&code),
-        (C::StrictSetMutation, DryRunEnforcer::Policy) => code == 3,
-        (C::DifferentFunction, DryRunEnforcer::Policy) => code == 5,
+        (C::ZeroSigners, DryRunEnforcer::Policy) => code == policy_errors::ZERO_SIGNERS,
+        (C::WrongSigner | C::SignerBoundary, DryRunEnforcer::Policy) => {
+            (policy_errors::ZERO_SIGNERS..=policy_errors::SIGNER_SET_DIVERGED).contains(&code)
+        }
+        (C::StrictSetMutation, DryRunEnforcer::Policy) => {
+            code == policy_errors::SIGNER_SET_DIVERGED
+        }
+        (C::DifferentFunction, DryRunEnforcer::Policy) => {
+            code == policy_errors::FUNCTION_NOT_ALLOWED
+        }
         (
             C::ArgEquality
             | C::NumericBoundary
@@ -1002,10 +1009,12 @@ fn predicted_refusal(class: MutationClass, enforcer: DryRunEnforcer, code: u32) 
             | C::TypeConfusion
             | C::TupleCrossProduct,
             DryRunEnforcer::Policy,
-        ) => code == 6,
-        (C::CallCountBoundary, DryRunEnforcer::Policy) => code == 7,
-        (C::MissingState, DryRunEnforcer::Policy) => code == 8,
-        (C::TimeBoundary, DryRunEnforcer::Policy) => code == 9,
+        ) => code == policy_errors::NO_TUPLE_MATCHED,
+        (C::CallCountBoundary, DryRunEnforcer::Policy) => {
+            code == policy_errors::CALL_COUNT_EXCEEDED
+        }
+        (C::MissingState, DryRunEnforcer::Policy) => code == policy_errors::MISSING_STATE,
+        (C::TimeBoundary, DryRunEnforcer::Policy) => code == policy_errors::RULE_EXPIRED,
         _ => false,
     }
 }
@@ -1335,8 +1344,16 @@ fn captured_layer(
     }
     let planned = [
         (MutationClass::Original, true, None),
-        (MutationClass::ArgEquality, false, Some(6)),
-        (MutationClass::ZeroSigners, false, Some(1)),
+        (
+            MutationClass::ArgEquality,
+            false,
+            Some(policy_errors::NO_TUPLE_MATCHED),
+        ),
+        (
+            MutationClass::ZeroSigners,
+            false,
+            Some(policy_errors::ZERO_SIGNERS),
+        ),
     ];
     if frame.cases.len() != planned.len()
         || frame

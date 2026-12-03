@@ -12,6 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 mod canonical;
+pub mod policy_errors;
 pub mod target_adapters;
 mod target_capture;
 pub mod wide_int;
