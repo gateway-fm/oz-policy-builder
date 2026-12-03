@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import fs, { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -216,6 +217,25 @@ test('wallet constructs source authorization, enforces it and journals before se
   assert.equal(receipts.length, 1);
   assert.equal(JSON.parse(readFileSync(join(root, receipts[0]))).hash, result.hash);
   assert.match(calls.find((call) => call.funded).funded, /^https:\/\/friendbot\.stellar\.org\/\?addr=G/);
+});
+
+test('a failed directory sync stops both submission and authorization journaling', async (t) => {
+  const { network, calls } = networkFixture(t);
+  await network.fundPayer();
+  const original = fs.fsyncSync;
+  const barrier = t.mock.method(fs, 'fsyncSync', (fd) => {
+    if (fs.fstatSync(fd).isDirectory()) throw new Error('injected directory sync failure');
+    return original(fd);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(() => network.submitOperation(invocation(network.payerAddress), 'sample-funding'), /refused/);
+    assert.ok(!calls.some((call) => call.sent));
+    assert.throws(() => network.recordInstallObligation({}), /injected directory sync failure/);
+  } finally {
+    barrier.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('ambiguous submission blocks later writes and retains the intended hash', async (t) => {

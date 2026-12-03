@@ -1,14 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadWalletConfig } from './config.mjs';
+import { syncParent } from './durability.mjs';
+import { loadWalletConfig, snapshotWalletPrograms } from './config.mjs';
 import { createWalletServer } from './http.mjs';
 import { WalletNetwork, earlierAuthorizationExpiry, journaledSpend } from './network.mjs';
 import { AgentHandoff } from './agent-handoff.mjs';
 import { DelegateCapabilities } from './native-execution.mjs';
 import { WalletSession } from './session.mjs';
-import { WalletToolchain } from './toolchain.mjs';
+import { createSessionRoot, WalletToolchain } from './toolchain.mjs';
 
 // WebAuthn requires a domain RP ID: Chrome refuses registration on 127.0.0.1.
 // Listeners still bind only the IPv4 loopback interface.
@@ -43,12 +44,28 @@ export async function networkPreflight(network) {
  * is chosen once, by the operator configuration, and recorded first in the session journal.
  */
 export async function createWalletRuntime(configPath, { actionsFactory } = {}) {
-  const config = loadWalletConfig(configPath);
+  const operator = loadWalletConfig(configPath);
+  const root = createSessionRoot(operator.workRoot, operator.network);
+  const programs = join(root, 'programs');
+  const cleanup = () => rmSync(programs, { recursive: true, force: true });
+  try {
+    const config = snapshotWalletPrograms(operator, programs);
+    const runtime = await assembleRuntime(config, root, actionsFactory);
+    runtime.server.once('close', cleanup);
+    return { ...runtime, cleanup };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+async function assembleRuntime(config, root, actionsFactory) {
   const secret = randomBytes(32).toString('hex');
   const session = new WalletSession({ origin: ORIGIN, host: 'localhost:3000', secret });
-  const toolchain = new WalletToolchain(config);
+  const toolchain = new WalletToolchain(config, root);
   const journalRoot = join(toolchain.sessionRoot, 'journal');
   mkdirSync(journalRoot, { mode: 0o700 });
+  syncParent(journalRoot);
   // Operator-funded, the spend cap counts what earlier sessions in this (network-bound) work root sent.
   const spentStroops = config.feePayer.operator ? journaledSpend(config.workRoot, config.network, config.fees) : '0';
   const network = new WalletNetwork({ rpcUrl: config.rpcUrl, journalRoot, network: config.network, feePayer: config.feePayer, fees: config.fees,
@@ -71,11 +88,12 @@ export async function createWalletRuntime(configPath, { actionsFactory } = {}) {
 export async function startWallet(configPath) {
   const runtime = await createWalletRuntime(configPath);
   const refused = await runtime.preflight();
-  if (refused) throw Object.assign(new Error('wallet startup refused'), { startup: refused });
+  if (refused) { runtime.cleanup(); throw Object.assign(new Error('wallet startup refused'), { startup: refused }); }
   await new Promise((resolve, reject) => {
-    runtime.server.once('error', reject);
+    const failed = (error) => { runtime.cleanup(); reject(error); };
+    runtime.server.once('error', failed);
     runtime.server.listen(BACKEND_PORTS[runtime.network.name], BACKEND_HOST, () => {
-      runtime.server.off('error', reject);
+      runtime.server.off('error', failed);
       resolve();
     });
   });
