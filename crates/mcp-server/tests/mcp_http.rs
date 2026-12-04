@@ -206,6 +206,41 @@ fn the_served_endpoint_authenticates_bounds_bodies_and_refuses_requests_over_the
     );
 }
 
+/// An `initialize` request of exactly `size` bytes, padded in the client's name.
+fn initialize_of_size(size: usize) -> String {
+    let with = |pad: &str| {
+        format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-11-25","capabilities":{{}},"clientInfo":{{"name":"itest{pad}","version":"0"}}}}}}"#
+        )
+    };
+    let request = with(&"x".repeat(size - with("").len()));
+    assert_eq!(request.len(), size);
+    request
+}
+
+/// rmcp bounds its own read of the body as well, at 4 MiB unless it is told otherwise. The
+/// operator's bound is the one that must hold, above that default as below it.
+#[test]
+fn a_body_bound_above_four_mib_is_the_one_the_served_endpoint_enforces() {
+    const BOUND: usize = 8 * 1024 * 1024;
+    let server = start("10", &BOUND.to_string());
+    assert_eq!(
+        post(&server, Some(TOKEN), &initialize_of_size(5 * 1024 * 1024)),
+        200,
+        "a 5 MiB handshake within an 8 MiB bound"
+    );
+    assert_eq!(
+        post(&server, Some(TOKEN), &initialize_of_size(BOUND)),
+        200,
+        "a handshake at the bound"
+    );
+    assert_eq!(
+        post(&server, Some(TOKEN), &initialize_of_size(BOUND + 1)),
+        413,
+        "one byte over the bound"
+    );
+}
+
 #[test]
 fn hosted_mode_refuses_a_configured_source_outside_the_allowlist() {
     let sources = serde_json::json!({"testnet": {

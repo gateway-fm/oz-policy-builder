@@ -96,9 +96,10 @@ async fn enforce_http_security(
     if !security.quota.admit() {
         return (StatusCode::TOO_MANY_REQUESTS, "request quota exceeded").into_response();
     }
-    // rmcp reads the body itself with an unbounded collect, and axum's `DefaultBodyLimit` only
-    // configures axum's own extractors, so the bound is applied here. rmcp buffers the whole
-    // body anyway; buffering it here first is bounded by the same limit.
+    // The bound is applied here, behind authentication, the quota, a reader slot and a deadline;
+    // axum's `DefaultBodyLimit` configures only axum's own extractors. rmcp buffers the whole
+    // body again and bounds that read itself, with the same limit (`serve` passes it on), so
+    // buffering it here first is bounded by the same limit.
     let Ok(reader) = security.body_readers.try_acquire() else {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -292,10 +293,11 @@ pub(crate) async fn serve(
         .unwrap_or(1);
     let limits = hosted_limits(env_var, build_config, available_cpus)?;
     require_build_isolation(env_var, &limits.build_config)?;
+    let max_body_bytes = limits.max_body_bytes;
     let security = HttpSecurity::new(
         &bearer,
         RequestQuota::per_minute(limits.requests_per_minute),
-        limits.max_body_bytes,
+        max_body_bytes,
     );
     let build_config = limits.build_config;
 
@@ -313,7 +315,10 @@ pub(crate) async fn serve(
             .with_allowed_hosts(hosts)
             // Native MCP clients send no Origin; any browser origin is refused (403), as the
             // proxy does, also where an ingress stands in for it.
-            .with_allowed_origins([REFUSE_EVERY_ORIGIN]),
+            .with_allowed_origins([REFUSE_EVERY_ORIGIN])
+            // rmcp refuses a body over its own bound, 4 MiB unless set, so it must be the
+            // operator's: otherwise a body the guard admitted is refused after it was read.
+            .with_max_request_body_bytes(max_body_bytes),
     );
     let router = guard(
         axum::Router::new().nest_service(MCP_PATH, service),
