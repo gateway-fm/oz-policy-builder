@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural regressions for the workflows, read from their files without running them.
+"""Read the workflow definitions and exercise their local release-attempt guards.
 
 The release workflows verify a release before they build or publish it, and the verdict is only
 as good as the job that reaches it: a build script compiled in that job can append to
@@ -14,6 +14,7 @@ installed, the last test checks the reader against it.
 """
 import importlib.util
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -252,12 +253,32 @@ class ReleaseVerification(unittest.TestCase):
                     # `!cancelled()` runs a job whatever its needs concluded, so the condition
                     # must name each check's result itself.
                     self.assertIn(f"needs.{checker}.result == 'success'", jobs["build"]["if"])
-                    checks = [s for s in jobs["publish"]["steps"]
-                              if any(v == f"${{{{ needs.{checker}.outputs.attempt }}}}"
-                                     for v in (s.get("env") or {}).values())]
-                    self.assertEqual(len(checks), 1, "publish compares this attempt with the check's")
-                    self.assertIn('!= "$GITHUB_RUN_ATTEMPT"', checks[0]["run"])
-                    self.assertIn("exit 1", checks[0]["run"])
+
+    def test_publication_requires_both_checks_from_the_current_attempt(self):
+        for workflow, verifier in RELEASES:
+            jobs = self.jobs(workflow)
+            consumers = ["build", "publish"] if workflow == "publish-image.yml" else ["publish"]
+            for name in consumers:
+                guard = jobs[name]["steps"][0]
+                self.assertEqual(guard["env"], {
+                    "VERIFIED_ATTEMPT": f"${{{{ needs.{verifier}.outputs.attempt }}}}",
+                    "CHECKED_ATTEMPT": "${{ needs.supply-chain.outputs.attempt }}",
+                })
+                if name == "build":
+                    self.assertEqual(guard["if"], "github.event_name == 'release'")
+                else:
+                    self.assertNotIn("if", guard)
+                for verified, checked, expected in [
+                    ("2", "2", 0), ("1", "2", 1), ("", "2", 1),
+                    ("2", "1", 1), ("2", "", 1), ("", "", 1),
+                ]:
+                    with self.subTest(workflow=workflow, job=name, verified=verified, checked=checked):
+                        result = subprocess.run(
+                            ["/bin/bash", "-ec", guard["run"]], capture_output=True, text=True,
+                            env={"PATH": "/nonexistent", "GITHUB_RUN_ATTEMPT": "2",
+                                 "VERIFIED_ATTEMPT": verified, "CHECKED_ATTEMPT": checked},
+                        )
+                        self.assertEqual(result.returncode, expected, result.stderr)
 
 
 class TheReader(unittest.TestCase):

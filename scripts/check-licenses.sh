@@ -62,4 +62,13 @@ cargo deny --locked check advisories -A advisory-not-detected
 cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories
 cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories -A advisory-not-detected
 
+# Generated policy crates are standalone workspaces. Their committed locks also
+# govern the inputs a consumer gets when building those policies independently.
+for lockfile in contracts/*/Cargo.lock; do
+    manifest="${lockfile%Cargo.lock}Cargo.toml"
+    echo "== standalone policy: $lockfile =="
+    cargo deny --locked --manifest-path "$manifest" --config deny.toml check licenses bans sources advisories \
+        -A license-not-encountered -A license-exception-not-encountered -A advisory-not-detected
+done
+
 echo "LICENSE & SUPPLY-CHAIN GATE PASSED"
