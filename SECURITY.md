@@ -136,6 +136,16 @@ accepted explicitly, with a reviewed scope and an expiry
 [incident-response guide](docs/INCIDENT-RESPONSE.md#d-an-upstream-advisory) walks through the
 advisory above as a worked example.
 
+An advisory published after a change merged reaches no pull request, so
+`.github/workflows/advisories.yml` runs the dependency check CI runs on every change
+(`scripts/check-licenses.sh`, with the pinned cargo-deny) once a day against current advisory
+data, and on demand. It is a detective control: it blocks nothing. GitHub sends a failed scheduled
+run's notification only to whoever last edited the workflow's schedule, and in a public repository
+it disables the schedule after 60 days without repository activity
+([`schedule` event](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#schedule)).
+A quiet schedule is therefore no evidence of a clean tree: check the date and result of its latest
+run, or dispatch it, before relying on it.
+
 ## Supported versions
 
 The first two milestones are delivered in this repository, and later ones land in it too. During

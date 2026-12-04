@@ -370,6 +370,34 @@ class ImagePublication(unittest.TestCase):
         self.assertLessEqual(digests, set(promote["env"].values()))
 
 
+class ScheduledAdvisoryCheck(unittest.TestCase):
+    """An advisory published after a change merged reaches no pull request; a daily run finds it."""
+
+    planted = None
+
+    def test_the_pinned_dependency_check_runs_daily_with_no_token(self):
+        workflow = load(WORKFLOWS / "advisories.yml")
+        if self.planted:
+            workflow["env"] = {**(workflow.get("env") or {}), **self.planted}
+        self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
+        [schedule] = workflow["on"]["schedule"]
+        self.assertEqual(schedule["cron"].split()[2:], ["*", "*", "*"], "once a day, every day")
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        [job] = workflow["jobs"].values()
+        self.assertEqual(job.get("permissions", workflow["permissions"]), {"contents": "read"})
+        checkout = job["steps"][0]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
+        self.assertEqual(checkout["with"], {"persist-credentials": "false"})
+        runs = [step.get("run", "").strip() for step in job["steps"]]
+        self.assertLess(runs.index(INSTALL_DENY), runs.index("bash scripts/check-licenses.sh"))
+        self.assertFalse(secret(workflow.get("env")) or secret(job.get("env"))
+                         or any(secret(step.get("env")) for step in job["steps"]))
+
+    def test_a_workflow_level_token_fails_the_check(self):
+        self.assertEqual(fails_with_a_workflow_level_token(
+            ScheduledAdvisoryCheck, "test_the_pinned_dependency_check_runs_daily_with_no_token"), [])
+
+
 class TheReader(unittest.TestCase):
     def test_every_workflow_is_read(self):
         for path in sorted(WORKFLOWS.glob("*.yml")):
