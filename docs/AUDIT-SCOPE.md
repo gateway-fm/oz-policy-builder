@@ -547,9 +547,11 @@ bash scripts/mutation-test.sh
 
 **What the gates do not scan.** Vulnerability scanning of dependencies rests on two things:
 `cargo-deny`'s RustSec advisory check over the lockfiles of the three Rust workspaces (the
-toolkit, `contracts/` and `execution-runtime/`; `scripts/check-licenses.sh`, run in CI and by the
-release gate), and Aikido's scanning of this repository, whose static-analysis and leaked-secret
-items are triaged in [SAST-TRIAGE.md](SAST-TRIAGE.md) and whose dependency advisories the
+toolkit, `contracts/` and `execution-runtime/`) and the one every generated policy embeds
+(`contracts/golden-transfer-policy/Cargo.lock`, which the other single-policy lockfiles must
+match; `scripts/check-licenses.sh`, run in CI and by the release gate), and Aikido's scanning of
+this repository, whose static-analysis and leaked-secret items are triaged in
+[SAST-TRIAGE.md](SAST-TRIAGE.md) and whose dependency advisories the
 [v1.0.0 notes](release-notes/v1.0.0.md#security) record. CI installs the npm packages with
 `--no-audit`, and no workflow runs `npm audit` or fails on an npm advisory; no workflow scans the
 published container images. A known vulnerability in an npm dependency or in an image's base

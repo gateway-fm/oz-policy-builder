@@ -7,11 +7,11 @@ in [issue #94](https://github.com/gateway-fm/oz-policy-builder/issues/94).
 
 The exception expires at **2026-12-11 00:00 UTC** (extended on 11 November 2026, below). The required supply-chain gate refuses an
 expired exception and refuses changes to the reviewed affected packages or their direct
-dependents in any of the three workspace lockfiles. Other advisory, source and license
-failures remain failures. The root workspace's reviewed affected-package inventory is empty;
-introducing this dependency there also causes refusal. All six cargo-deny audits use
-`--locked`, so metadata resolution cannot silently replace a reviewed lockfile after
-the inventory check.
+dependents in any audited lockfile: the three workspaces' and the one every generated policy
+embeds. Other advisory, source and license failures remain failures. The root workspace's
+reviewed affected-package inventory is empty; introducing this dependency there also causes
+refusal. Every cargo-deny audit uses `--locked`, so metadata resolution cannot silently replace
+a reviewed lockfile after the inventory check.
 
 ## Reviewed scope
 
@@ -108,6 +108,18 @@ the only resolved edge change in that inventory is `soroban-env-host` 30.0.0 mov
 its direct `curve25519-dalek` dependency from 5.0.0 to 5.1.0. The host package and
 the affected ECDSA and elliptic-curve package versions and checksums are identical.
 The scope, owner and **11 December 2026 expiry** still apply to this acceptance.
+
+## Generated policy lockfile (4 December 2026)
+
+Every generated policy embeds `contracts/golden-transfer-policy/Cargo.lock`, with only its root
+package renamed. That crate is excluded from the contracts workspace and resolved on its own, and
+until now no cargo-deny pass read its lockfile. The gate now runs the licence and advisory passes
+over it, holds its inventory, and refuses a committed single-policy lockfile that differs from it
+in more than the root package name. Its affected chain is the one the 28 October reassessment
+reviewed for contracts: soroban-sdk 28.0.0 → soroban-env-host 28.0.2 → elliptic-curve 0.13.8 →
+crypto-bigint 0.5.5, with ECDSA 0.16.9, K256 0.13.4, P256 0.13.2 and primeorder 0.13.6, reached
+on the host through `soroban-sdk`; `cargo tree` for `wasm32v1-none` finds no crypto-bigint. The
+reviewed scope, owner and **11 December 2026 expiry** are unchanged.
 
 ## Limits and removal
 

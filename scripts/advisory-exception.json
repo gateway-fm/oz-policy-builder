@@ -6,7 +6,8 @@
   "lock_inventories": {
     "Cargo.lock": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "contracts/Cargo.lock": "f9e4f135c5198f3897c2e288806660a35497f5663606430c3fb7d1e6a9f6f7be",
-    "execution-runtime/Cargo.lock": "dd287f3d8cc777a20038a03048e39c53eadd5121fb45acdfc662401dc8ac03e4"
+    "execution-runtime/Cargo.lock": "dd287f3d8cc777a20038a03048e39c53eadd5121fb45acdfc662401dc8ac03e4",
+    "contracts/golden-transfer-policy/Cargo.lock": "b8abfa31e145eb43038fa7b715b37586463b0b9ff4774003adb647775a071efe"
   },
   "tracking_issue": "https://github.com/gateway-fm/oz-policy-builder/issues/94"
 }

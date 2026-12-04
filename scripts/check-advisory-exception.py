@@ -8,7 +8,10 @@ import sys
 import tomllib
 
 ADVISORY = "RUSTSEC-2026-0387"
-LOCKS = {"Cargo.lock", "contracts/Cargo.lock", "execution-runtime/Cargo.lock"}
+# The three workspaces, and the lockfile every generated policy embeds (codegen copies it with
+# only the root package renamed; scripts/check-licenses.sh holds the committed copies to it).
+LOCKS = {"Cargo.lock", "contracts/Cargo.lock", "execution-runtime/Cargo.lock",
+         "contracts/golden-transfer-policy/Cargo.lock"}
 SENSITIVE = {
     "crypto-bigint", "elliptic-curve", "ecdsa", "k256", "p256", "primeorder",
     "soroban-env-host",
@@ -45,7 +48,7 @@ def check(root, today):
     if today >= expires:
         raise ValueError(f"{ADVISORY} exception expired at {expires} 00:00 UTC; reassess or remove it")
     if set(policy["lock_inventories"]) != LOCKS:
-        raise ValueError("the advisory exception must cover all three workspace inventories")
+        raise ValueError("the advisory exception must cover every audited lockfile")
     for name in sorted(LOCKS):
         lock = tomllib.loads((root / name).read_text())
         if fingerprint(lock) != policy["lock_inventories"][name]:

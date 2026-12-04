@@ -14,6 +14,10 @@ spec = importlib.util.spec_from_file_location("guard", Path(__file__).with_name(
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 TODAY = datetime.date(2026, 10, 27)
+GENERATED = "contracts/golden-transfer-policy"
+ROOT_PACKAGE = {"name": "generated-sub-transfer-r0", "version": "0.1.0"}
+# The three workspaces and the lockfile every generated policy embeds.
+AUDITED = {"Cargo.lock", "contracts/Cargo.lock", "execution-runtime/Cargo.lock", f"{GENERATED}/Cargo.lock"}
 
 
 class ExceptionTests(unittest.TestCase):
@@ -29,11 +33,17 @@ class ExceptionTests(unittest.TestCase):
         ]
         self.policy = {"advisory": guard.ADVISORY, "owner": "reviewing maintainer",
                        "expires_utc": "2026-11-10", "lock_inventories": {}}
-        for name in guard.LOCKS:
+        for name in AUDITED:
             packages = [] if name == "Cargo.lock" else self.packages
+            if name.startswith(GENERATED):
+                packages = [ROOT_PACKAGE, *packages]
             self.write_lock(name, packages)
             self.policy["lock_inventories"][name] = guard.fingerprint({"package": packages})
         self.write_policy()
+        self.write_crate(GENERATED, ROOT_PACKAGE["name"])
+
+    def write_crate(self, directory, name):
+        (self.root / directory / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n')
 
     def write_lock(self, name, packages):
         path = self.root / name
@@ -53,11 +63,17 @@ class ExceptionTests(unittest.TestCase):
             with self.subTest(day=day), self.assertRaisesRegex(ValueError, "expired"):
                 guard.check(self.root, day)
 
-    def test_omitted_workspace_fails(self):
-        del self.policy["lock_inventories"]["Cargo.lock"]
-        self.write_policy()
-        with self.assertRaisesRegex(ValueError, "all three"):
-            guard.check(self.root, TODAY)
+    def test_every_audited_lockfile_is_inventoried(self):
+        self.assertEqual(set(guard.LOCKS), AUDITED)
+
+    def test_omitted_lockfile_fails(self):
+        for name in sorted(AUDITED):
+            inventories = dict(self.policy["lock_inventories"])
+            del self.policy["lock_inventories"][name]
+            self.write_policy()
+            with self.subTest(lock=name), self.assertRaisesRegex(ValueError, "every audited lockfile"):
+                guard.check(self.root, TODAY)
+            self.policy["lock_inventories"] = inventories
 
     def test_new_root_dependency_fails(self):
         self.write_lock("Cargo.lock", self.packages)
@@ -99,7 +115,8 @@ class ExceptionTests(unittest.TestCase):
         for name in ("check-licenses.sh", "check-advisory-exception.py"):
             shutil.copyfile(source / name, self.root / "scripts" / name)
         binaries = self.root / "bin"
-        binaries.mkdir()
+        binaries.mkdir(exist_ok=True)
+        (binaries / "cargo-deny").unlink(missing_ok=True)
         cargo = binaries / "cargo"
         cargo.write_text('''#!/bin/sh
 if [ "$*" = "deny --version" ]; then
@@ -131,13 +148,40 @@ printf '%s\\n' "$*" >> "$OZPB_TEST_CARGO_LOG"
         self.assertIn("exception expired", result.stderr)
         self.assertFalse((self.root / "cargo.log").exists())
 
-    def test_all_six_audits_forbid_lockfile_updates(self):
+    def unexpired(self):
         self.policy["expires_utc"] = str(datetime.datetime.now(datetime.timezone.utc).date()
                                          + datetime.timedelta(days=1))
         self.write_policy()
+
+    def test_every_lockfile_gets_each_pass_and_none_may_change(self):
+        self.unexpired()
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len((self.root / "cargo.log").read_text().splitlines()), 6)
+        passes = []
+        for line in (self.root / "cargo.log").read_text().splitlines():
+            words = line.split()
+            manifest = words[words.index("--manifest-path") + 1] if "--manifest-path" in words else "Cargo.toml"
+            passes.append((manifest, words[words.index("check") + 1]))
+        manifests = {str(Path(lock).with_name("Cargo.toml")) for lock in AUDITED}
+        self.assertCountEqual(passes, [(manifest, check) for manifest in manifests
+                                       for check in ("licenses", "advisories")])
+
+    def test_a_single_policy_lockfile_is_the_generated_one_renamed(self):
+        self.unexpired()
+        generated = (self.root / GENERATED / "Cargo.lock").read_text()
+        policy = "contracts/two-payment-policy"
+        (self.root / policy).mkdir()
+        self.write_crate(policy, "generated-two-payments-r0")
+        renamed = generated.replace('name = "generated-sub-transfer-r0"', 'name = "generated-two-payments-r0"')
+        for lock, verdict in ((renamed, 0), (generated, 1), (renamed.replace("0.5.5", "0.5.6"), 1)):
+            (self.root / policy / "Cargo.lock").write_text(lock)
+            (self.root / "cargo.log").unlink(missing_ok=True)
+            result = self.run_gate()
+            with self.subTest(verdict=verdict):
+                self.assertEqual(result.returncode != 0, bool(verdict), result.stderr)
+                if verdict:
+                    self.assertIn(f"{policy}/Cargo.lock", result.stderr)
+                    self.assertFalse((self.root / "cargo.log").exists())
 
 
 if __name__ == "__main__":
