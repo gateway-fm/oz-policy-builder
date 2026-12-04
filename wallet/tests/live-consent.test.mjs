@@ -140,3 +140,15 @@ test('an operator-funded testnet session names the agent as the delegate key\'s 
     'delegate_is_wallet_in_memory_automation_key');
   assert.notDeepEqual(display, consentDisplay(cases(), { currentLedger: N - LIVE_SIGNATURE_LEDGERS }));
 });
+
+test('the consent says the endpoint the signatures go to also reported the ledger N is counted from, and answers the check', () => {
+  const current = N - 7;
+  for (const operatorFunded of [false, true]) {
+    const { warning } = consentDisplay(cases(), { currentLedger: current, operatorFunded });
+    assert.match(warning, new RegExp(`That same endpoint reported ledger ${current} as the latest, which ledger ${N} is counted from; `
+      + 'the wallet checks when that ledger closed but not its number, so an endpoint that reports one ahead of the network keeps these '
+      + 'signatures valid longer\\.'));
+    assert.match(warning, /the check's result is that endpoint's simulation answer: the wallet checks that each answer is about exactly these /);
+    assert.match(warning, /cannot tell an answer the endpoint computed from one it wrote\./);
+  }
+});

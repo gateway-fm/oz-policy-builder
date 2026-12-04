@@ -446,3 +446,16 @@ test('a new live check waits on a trusted clock while earlier signatures may be 
   const again = await f.actions['prepare-live']({ reviewId: f.review.reviewId, capabilityId: f.delegate.capabilityId });
   assert.ok(again.live);
 });
+
+test('the statement and a passed layer say the endpoint that receives the signatures set their expiry and answered the check', async () => {
+  const f = await liveReviewed();
+  const { prepared, input } = await consented(f);
+  const n = START_LEDGER + LIVE_SIGNATURE_LEDGERS;
+  assert.match(prepared.live.display.warning,
+    new RegExp(`operator's testnet RPC endpoint inside the simulation requests\\. That same endpoint reported ledger ${START_LEDGER} as the latest, `
+      + `which ledger ${n} is counted from`));
+  const live = layerOf(await f.actions['run-live'](input));
+  assert.equal(live.status, 'passed', JSON.stringify(live));
+  assert.match(live.detail, /in enforce-mode simulations of the atomic live helper by the operator's testnet RPC endpoint, /);
+  assert.match(live.detail, /The wallet checked that each answer is about exactly its envelope, not that the endpoint computed it\./);
+});

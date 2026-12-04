@@ -413,8 +413,9 @@ evidence names the holder by the funding model (`agent_key_from_operator_file`, 
 secret seed, checked like the fee payer's and never its key). The account-Wasm, captured-target and
 live checks, three of the four layers, sign as the delegate, and the one use of the grant is the
 delegate's transaction. The live check's delegate signature is a real mainnet authorization until
-its expiry ledger, 12 ledgers after the check is prepared: with the owner's signature it is a
-submittable transfer, so installation waits until that ledger has passed. With the file, the
+its expiry ledger, 12 ledgers after the latest ledger the operator's RPC endpoint reports when the
+check is prepared: with the owner's signature it is a submittable transfer, so installation waits
+until that ledger has passed. With the file, the
 wallet holds that key as its one delegate: **Create local automation delegate** returns it, a
 proposal that names it can be checked and installed, and the use step runs. Without it the
 delegate step refuses as `delegate_key_unavailable`, those checks stay unavailable, so the
@@ -741,10 +742,11 @@ candidates, show that family's 6 and 7 for the same refusals.
    `NextId`, and the candidate's installation marker for the next rule ID, which must be the one
    the review established. It reads back the delegate's classic testnet account, which must be
    signable by its master key alone, and creates it through Friendbot if it is missing. It then
-   fixes the expiry ledger N, 12 ledgers (about one minute) after the latest ledger, and returns
-   the consent statement. The window is short because installation waits until it has passed: the
-   owner has about 20 seconds to consent, and the passkey and both simulations the rest, which a
-   fast RPC (under a second a request) allows.
+   fixes the expiry ledger N, 12 ledgers (about one minute) after the latest ledger the operator
+   RPC reports, the endpoint the signatures are later sent to (**Ledger clock** below), and
+   returns the consent statement. The window is short because installation waits until it has
+   passed: the owner has about 20 seconds to consent, and the passkey and both simulations the
+   rest, which a fast RPC (under a second a request) allows.
    Nothing is signed, and nothing signable has been released.
 2. **Consent.** The browser derives the statement itself from the reviewed grant and the
    backend's inputs (helper, candidate hash, rule ID, ledgers) and shows it: both exact calls,
@@ -753,12 +755,15 @@ candidates, show that family's 6 and 7 for the same refusals.
    the rule, which gives the delegate the grant's authority until it expires (on testnet the
    backend's own key; on mainnet the agent's, which the agent holds too, as the statement says);
    none of them names the helper; all of them reach the operator's RPC endpoint inside the
-   simulation requests; and the replay check after N compares the account with the state read
-   before they existed. Consent returns the statement's SHA-256. The backend accepts it only for
-   the statement it prepared and only while at least 8 ledgers remain before N. Only then does
-   it journal the replay obligation (below) and release the unsigned owner entry with a fresh
-   nonce. The browser checks that entry is exactly the reviewed installation before the passkey
-   sees it.
+   simulation requests; that same endpoint reported the latest ledger N is counted from, and the
+   wallet checks when that ledger closed but not its number; the check's result is that
+   endpoint's simulation answer: the wallet checks that each answer is about exactly these
+   signatures, but cannot tell an answer the endpoint computed from one it wrote; and the replay
+   check after N compares the account with the state read before they existed. Consent returns
+   the statement's SHA-256. The backend accepts it only for the statement it prepared and only
+   while at least 8 ledgers remain before N. Only then does it journal the replay obligation
+   (below) and release the unsigned owner entry with a fresh nonce. The browser checks that entry
+   is exactly the reviewed installation before the passkey sees it.
 3. **Run.** The backend verifies the owner's passkey signature of that entry as for any owner
    signature (origin, challenge, user verification, full credential, owner rule). Only then does
    it mint the delegate's live capability for exactly the consented check. That capability takes
@@ -798,6 +803,12 @@ operator's own fee payer, as on mainnet, `delegate_is_agent_key_from_operator_fi
 evidence about testnet state at the simulation ledgers. Stored evidence does not age by itself; the
 [installation gate](#installation) bounds the simulation ledgers as it bounds the captured one.
 
+**Whose verdict it is.** `validateLiveCase` ties each response to the envelope the wallet sent,
+which refuses a response swapped between the cases or spliced from two. It cannot tell whether the
+endpoint ran the simulation: the response, its diagnostic events included, is data the operator's
+RPC endpoint returns, so an endpoint that writes one for the envelope decides the outcome. The
+layer records that endpoint's answer; the operator chooses the endpoint.
+
 **Replay check.** The prepared reads of `NextId`, `Count`, the rules and the installation
 marker are the state before any signature existed. At consent, before the owner entry is
 released, they are recorded with N and journaled in the session directory. While any recorded
@@ -820,7 +831,8 @@ backend machine's clock, or the step is refused and preparation reports `unavail
 a stalled node, a node serving state from before a testnet reset, and a backend host whose own
 clock is wrong. It does not check the ledger sequence: the RPC is trusted for the sequence without
 a bound. A header with a current close time and an invented sequence passes, and could put N far
-past the real ledger. The operator chooses that endpoint.
+past the real ledger. It is the endpoint the signatures are sent to, and they stay valid until the
+network reaches N. The operator chooses that endpoint.
 
 A passed live layer stays passed in the report even if a later replay check reports `changed`: the
 replay check speaks about the account, not the candidate. Installation therefore refuses unless
@@ -1136,7 +1148,9 @@ actions until an installation exists.
 
 The `live_enforcement` layer comes only from the consented [live-enforcement
 check](#live-enforcement-check), and each of its two responses must pass the validators in
-[`wallet/shared/live-enforcement.mjs`](../wallet/shared/live-enforcement.mjs). The report is
+[`wallet/shared/live-enforcement.mjs`](../wallet/shared/live-enforcement.mjs). They tie each
+response to the envelope the wallet simulated; the response is still the operator's RPC
+endpoint's answer, so the layer is that endpoint's report about the candidate. The report is
 `complete` only when all four layers passed. A complete report alone does not install anything:
 [installation](#installation) adds its own evidence-age bound, replay check and authority
 recheck.

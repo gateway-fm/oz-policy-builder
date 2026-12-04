@@ -195,7 +195,12 @@ never returns, and the policy's error follows the transfer's check and precedes 
 failed response echoes nothing, so a denial vouches for the helper call and the account's two
 entries but not for the classic signers' entries, although `envelope_xdr_sha256` covers their
 bytes. The validator does not verify signatures, which the simulation's host did, and it neither
-signs nor simulates anything. Its tests use the addresses, amounts, rule and ledgers of the
+signs nor simulates anything. Binding is all it checks about where a response came from: the
+response, its events included, is what the RPC endpoint returns, so an endpoint that writes one
+for the envelope decides the outcome. The wallet's live layer records that endpoint's answer, and
+the same endpoint reports the latest ledger the wallet counts the signatures' expiry from
+([Live-enforcement check](POLLYWALLET-INTEGRATION.md#live-enforcement-check)). Its tests use the
+addresses, amounts, rule and ledgers of the
 [testnet probe](#testnet-deployment) with entries, ledger changes, errors and events constructed in
 the shapes the probe and the host use. They also run it over real responses: a second,
 simulation-only probe the same day reused the deployed helper with a fresh throwaway account,

@@ -23,7 +23,8 @@ import { POLICY_ERRORS } from './policy-errors.mjs';
 /** The reviewed helper Wasm (`EXPECTED_HELPER_HASH` in execution-runtime/tests/atomic_helper.rs). */
 export const LIVE_HELPER_WASM = 'e9cd36e7b50b16058eca683bf653ebc64dd647f957b40a9593988a989aae9cdf';
 /**
- * How far past the ledger read at preparation the case signatures stay valid: about one minute.
+ * How far past the latest ledger the operator's RPC reports at preparation the case signatures stay
+ * valid: about one minute, if that is the network's latest ledger (only its close time is checked).
  * Installation waits until they expired unused, so the window is as short as a fast RPC allows:
  * the owner consents within the first four ledgers, and the passkey and both simulations fit in
  * the rest (`LIVE_CONSENT_MIN_LEDGERS`, `LIVE_RUN_MIN_LEDGERS`).
@@ -207,11 +208,14 @@ export function consentDisplay(cases, { currentLedger, operatorFunded = false })
         + `the grant's authority until ledger ${permit.valid_until_ledger}. With it, the delegate's signatures `
         + `are a real transfer of ${amount(permit.amount)} to ${permit.recipient}, and of ${amount(denial.amount)}, which the policy must `
         + `refuse. None of them names the helper, so whoever obtains them before ledger ${n} could submit them without it, and every one `
-        + `of them is sent to the operator's ${network.name} RPC endpoint inside the simulation requests. The wallet only simulates them and never `
-        + `submits them. `
+        + `of them is sent to the operator's ${network.name} RPC endpoint inside the simulation requests. That same endpoint reported ledger `
+        + `${currentLedger} as the latest, which ledger ${n} is counted from; the wallet checks when that ledger closed but not its number, `
+        + 'so an endpoint that reports one ahead of the network keeps these signatures valid longer. The wallet only simulates them and never '
+        + 'submits them, and the check\'s result is that endpoint\'s simulation answer: the wallet checks that each answer is about exactly '
+        + 'these signatures, but cannot tell an answer the endpoint computed from one it wrote. '
         + (agent ? `The agent holds the delegate key too: if it obtains your passkey signature, the agent could submit the installation `
           + `itself before ledger ${n} and then use the grant with its own key, without this wallet. ` : '')
-        + `After ledger ${n}, its replay check compares the account with what was read before they existed; run it before `
+        + `After ledger ${n}, the wallet's replay check compares the account with what was read before they existed; run it before `
         + 'relying on the account.',
       labels: [LIVE_LABELS[0], LIVE_LABELS[1], `${LIVE_LABELS[2]}:${n}`, holder.label],
       delegate: { address: permit.delegate, key: holder.key },
