@@ -5,7 +5,7 @@ use ozpb_source_rpc::{preflight_transaction, HttpTransport};
 
 use crate::print_json;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub fn run(rpc_url: String, network_passphrase: String, envelope_file: PathBuf) -> Result<()> {
     let envelope_xdr_base64 = read_envelope(&envelope_file)?;
@@ -14,7 +14,9 @@ pub fn run(rpc_url: String, network_passphrase: String, envelope_file: PathBuf) 
     print_json(&ozpb_toolkit::preflight_transaction_output(observation))
 }
 
-fn read_envelope(path: &PathBuf) -> Result<String> {
+/// A confidential envelope from a file, for `preflight-transaction` and `simulate`, which keep it
+/// out of process arguments.
+pub(crate) fn read_envelope(path: &Path) -> Result<String> {
     // Stop at the adapter's envelope bound before loading caller-controlled input, allowing
     // one trailing LF or CRLF from a text file; remove it before parsing the exact XDR. An
     // envelope over the bound that still fits this allowance is refused by the adapter with
@@ -26,7 +28,7 @@ fn read_envelope(path: &PathBuf) -> Result<String> {
         .read_to_end(&mut bytes)
         .with_context(|| format!("reading {}", path.display()))?;
     if bytes.len() > maximum {
-        anyhow::bail!("E_RESOURCE_LIMIT: preflight envelope file exceeds {maximum} bytes");
+        anyhow::bail!("E_RESOURCE_LIMIT: envelope file exceeds {maximum} bytes");
     }
     let text = String::from_utf8(bytes).map_err(|_| {
         anyhow::anyhow!(

@@ -129,8 +129,18 @@ enum Command {
     },
     /// Record a simulated unsigned envelope (network read; record mode).
     Simulate {
+        /// File containing the base64 transaction envelope XDR (kept out of process arguments,
+        /// which other local users can read).
+        #[arg(
+            long,
+            conflicts_with = "envelope_xdr",
+            required_unless_present = "envelope_xdr"
+        )]
+        envelope_file: Option<PathBuf>,
+        /// The envelope inline, for scripts. It is confidential and process arguments are not:
+        /// prefer --envelope-file.
         #[arg(long)]
-        envelope_xdr: String,
+        envelope_xdr: Option<String>,
         #[arg(long)]
         rpc_url: String,
         #[arg(long)]
@@ -439,10 +449,15 @@ fn main() -> Result<()> {
             print_json(&out)?;
         }
         Command::Simulate {
+            envelope_file,
             envelope_xdr,
             rpc_url,
             network,
         } => {
+            let envelope_xdr = match envelope_file {
+                Some(path) => preflight::read_envelope(&path)?,
+                None => envelope_xdr.context("simulate takes --envelope-file or --envelope-xdr")?,
+            };
             let transport = HttpTransport::new(rpc_url);
             let snapshot = simulate_transaction(&transport, &network, &envelope_xdr)?;
             let out = record(&snapshot, RecordOptions::default())?;
@@ -833,6 +848,56 @@ mod tests {
                 assert_eq!(build.build_jobs, Some(2));
             }
             _ => panic!("expected the Generate subcommand"),
+        }
+    }
+
+    /// The envelope comes from a file, or inline for scripts, never both and never neither.
+    #[test]
+    fn simulate_takes_the_envelope_from_a_file_or_inline() {
+        use clap::Parser;
+        let parse = |envelope: &[&str]| {
+            let mut arguments = vec!["ozpb", "simulate"];
+            arguments.extend_from_slice(envelope);
+            arguments.extend_from_slice(&[
+                "--rpc-url",
+                "https://rpc.example",
+                "--network",
+                "Test SDF Network ; September 2015",
+            ]);
+            Cli::try_parse_from(arguments)
+        };
+        match parse(&["--envelope-file", "unsigned.xdr.base64"])
+            .expect("the file form")
+            .command
+        {
+            Command::Simulate {
+                envelope_file: Some(path),
+                envelope_xdr: None,
+                ..
+            } => assert_eq!(path, PathBuf::from("unsigned.xdr.base64")),
+            _ => panic!("expected simulate with an envelope file"),
+        }
+        match parse(&["--envelope-xdr", "AAAA"])
+            .expect("the inline form")
+            .command
+        {
+            Command::Simulate {
+                envelope_file: None,
+                envelope_xdr: Some(envelope),
+                ..
+            } => assert_eq!(envelope, "AAAA"),
+            _ => panic!("expected simulate with an inline envelope"),
+        }
+        for refused in [
+            &[
+                "--envelope-file",
+                "unsigned.xdr.base64",
+                "--envelope-xdr",
+                "AAAA",
+            ][..],
+            &[],
+        ] {
+            assert!(parse(refused).is_err(), "{refused:?}");
         }
     }
 

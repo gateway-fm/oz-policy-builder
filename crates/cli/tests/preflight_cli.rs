@@ -152,6 +152,54 @@ fn an_oversized_envelope_file_is_a_resource_limit_before_the_network() {
     }
 }
 
+/// `simulate` takes its confidential envelope from a file, as `preflight-transaction` does, so
+/// it stays out of process arguments other local users can read: under the same bound, with
+/// the one line break a text editor adds, and judged as the inline form is, before the network.
+#[test]
+fn simulate_reads_its_envelope_from_a_bounded_file_as_it_would_inline() {
+    let simulate = |rpc_url: &str, envelope: [&std::ffi::OsStr; 2]| {
+        Command::new(env!("CARGO_BIN_EXE_ozpb"))
+            .arg("simulate")
+            .args(envelope)
+            .args(["--rpc-url", rpc_url, "--network", preflight_rpc::NETWORK])
+            .output()
+            .expect("run CLI")
+    };
+    let directory = tempfile::tempdir().expect("temporary envelope directory");
+    let file = directory.path().join("unsigned.xdr.base64");
+    for (contents, reaches_the_network) in [
+        (preflight_rpc::envelope(), true),
+        ("not-base64".to_string(), false),
+    ] {
+        std::fs::write(&file, format!("{contents}\n")).expect("write envelope file");
+        let endpoint = preflight_rpc::CountingEndpoint::bind();
+        let from_file = simulate(
+            &endpoint.url,
+            ["--envelope-file".as_ref(), file.as_os_str()],
+        );
+        let stderr = String::from_utf8_lossy(&from_file.stderr).into_owned();
+        assert_eq!(endpoint.connections() > 0, reaches_the_network, "{stderr}");
+        let endpoint = preflight_rpc::CountingEndpoint::bind();
+        let inline = simulate(
+            &endpoint.url,
+            ["--envelope-xdr".as_ref(), contents.as_ref()],
+        );
+        assert_eq!(endpoint.connections() > 0, reaches_the_network);
+        assert_eq!(from_file.status.code(), inline.status.code(), "{stderr}");
+    }
+    let endpoint = preflight_rpc::CountingEndpoint::bind();
+    std::fs::write(&file, "A".repeat(ozpb_source_rpc::MAX_XDR_BASE64_BYTES + 3))
+        .expect("write oversized envelope file");
+    let output = simulate(
+        &endpoint.url,
+        ["--envelope-file".as_ref(), file.as_os_str()],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("E_RESOURCE_LIMIT: "), "{stderr}");
+    assert_eq!(endpoint.connections(), 0, "{stderr}");
+}
+
 #[test]
 fn record_uses_a_private_source_file_and_preserves_a_missing_transaction() {
     let (url, requests) =
