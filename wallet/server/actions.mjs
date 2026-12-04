@@ -517,7 +517,9 @@ export function createWalletActions({ session, toolchain, network, native = null
             xdr.ScVal.scvBytes(credential(selected))]);
           account = await attempt.send(() => network.create(ACCOUNT_WASM, [xdr.ScVal.scvVec([signer]), xdr.ScVal.scvMap([])], 'deploy-account'));
         } catch (error) {
-          if (attempt.unsent()) accountAttempted = false;
+          // Nothing left, or a creation confirmed but not read back, which the network keeps and reads back
+          // instead of creating again: the account may be confirmed again.
+          if (attempt.unsent() || error?.confirmedUnread === true) accountAttempted = false;
           throw error;
         }
         // From a node at or past the deployment: one behind it does not know the account yet, so its
@@ -638,9 +640,10 @@ export function createWalletActions({ session, toolchain, network, native = null
       return session.consume(input.id, 'deploy', async ({ artifactId, uploadAllowed }) => {
         if (attemptedArtifacts.has(artifactId)) refuse();
         attemptedArtifacts.add(artifactId);
-        // Refused before anything left (no funded payer, a cap), the artifact may be deployed again. A
-        // creation refused that way after its upload returned finds the code stored and does not upload
-        // it twice; creation reads it back by its hash either way.
+        // Refused before anything left (no funded payer, a cap), or after a creation confirmed but not read
+        // back (the network keeps it and reads it back instead of creating another), the artifact may be
+        // deployed again. A creation refused that way after its upload returned finds the code stored and
+        // does not upload it twice; creation reads it back by its hash either way.
         const attempt = oneAttempt();
         try {
           const held = toolchain.artifact(artifactId);
@@ -660,7 +663,7 @@ export function createWalletActions({ session, toolchain, network, native = null
           deployments.set(deploymentId, { artifactId, request, response });
           return response;
         } catch (error) {
-          if (attempt.unsent()) attemptedArtifacts.delete(artifactId);
+          if (attempt.unsent() || error?.confirmedUnread === true) attemptedArtifacts.delete(artifactId);
           throw error;
         }
       });

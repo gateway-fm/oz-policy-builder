@@ -326,7 +326,7 @@ for (const mismatch of [false, true]) {
     const { network } = networkFixture(t);
     let readbacks = 0;
     network.requireCode = async () => {};
-    network.requireInstance = async () => { readbacks++; };
+    network.requireInstance = async () => { readbacks++; return { instanceLedger: 100 }; };
     const wasmHash = 'aa'.repeat(32);
     network.submitOperation = async (operation) => {
       const create = operation.body.invokeHostFunctionOp.hostFunction.createContractV2;
@@ -336,13 +336,70 @@ for (const mismatch of [false, true]) {
         networkId: Buffer.from(NETWORK_ID, 'hex'), contractIdPreimage: create.contractIdPreimage,
       })).toXDR();
       const expected = new Address(mismatch ? contract : Address.contract(hash(raw)).toString());
-      return { hash: 'bb'.repeat(32), returnValue: expected.toScVal() };
+      return { hash: 'bb'.repeat(32), ledger: 100, returnValue: expected.toScVal() };
     };
     const result = network.create(wasmHash, [xdr.ScVal.scvVec([])], 'deploy-account');
     if (mismatch) { await assert.rejects(result, /refused/); assert.equal(readbacks, 0); }
     else { assert.match((await result).contractId, /^C/); assert.equal(readbacks, 1); }
   });
 }
+
+/**
+ * A creation confirmed at ledger 100, read back through the actual instance and code reads. Each read of
+ * the new instance takes the next of `reads` (the last repeats): the node's ledger, and whether it holds
+ * the instance yet.
+ */
+function creationFixture(t, reads) {
+  const code = Buffer.from([0,97,115,109,1,0,0,0]);
+  const wasmHash = Buffer.from(hash(code)).toString('hex');
+  const f = { wasmHash, reads, created: [], instanceReads: 0 };
+  let current = 100;
+  const { network } = networkFixture(t, (stub) => {
+    stub.getLedgerEntries = async (requested) => {
+      const key = xdr.LedgerKey.fromXDR(requested.toXDR());
+      if (requested.type === 'contractCode') {
+        return { latestLedger: current, entries: [{ key, lastModifiedLedgerSeq: 90, liveUntilLedgerSeq: 200,
+          val: xdr.LedgerEntryData.contractCode(new xdr.ContractCodeEntry({ ext: xdr.ContractCodeEntryExt.v0(), hash: Buffer.from(wasmHash, 'hex'), code })) }] };
+      }
+      const read = f.reads[Math.min(f.instanceReads++, f.reads.length - 1)];
+      current = read.ledger;
+      if (!read.found) return { latestLedger: read.ledger, entries: [] };
+      return { latestLedger: read.ledger, entries: [{ key, lastModifiedLedgerSeq: 100, liveUntilLedgerSeq: 200,
+        val: xdr.LedgerEntryData.contractData(new xdr.ContractDataEntry({ ext: xdr.ExtensionPoint.v0(), contract: key.contractData.contract,
+          key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent,
+          val: xdr.ScVal.scvContractInstance(new xdr.ScContractInstance({
+            executable: xdr.ContractExecutable.contractExecutableWasm(Buffer.from(wasmHash, 'hex')), storage: [] })) })) }] };
+    };
+  });
+  network.submitOperation = async (operation) => {
+    const create = operation.body.invokeHostFunctionOp.hostFunction.createContractV2;
+    const id = Address.contract(hash(xdr.HashIdPreimage.envelopeTypeContractId(new xdr.HashIdPreimageContractId({
+      networkId: Buffer.from(NETWORK_ID, 'hex'), contractIdPreimage: create.contractIdPreimage })).toXDR())).toString();
+    f.created.push(id);
+    current = 100;
+    return { hash: 'bb'.repeat(32), ledger: 100, returnValue: new Address(id).toScVal() };
+  };
+  return { network, wasmHash, f };
+}
+
+test('a creation whose first read-back finds nothing is read again, from a node at or past its receipt', async (t) => {
+  const c = creationFixture(t, [{ ledger: 99, found: false }, { ledger: 100, found: true }]);
+  const created = await c.network.create(c.wasmHash, [], 'deploy-policy');
+  assert.deepEqual(c.f.created, [created.contractId]);
+  assert.equal(c.f.instanceReads, 2);
+});
+
+test('a confirmed creation that does not read back is kept: the same creation asked again reads it back and creates nothing', async (t) => {
+  const c = creationFixture(t, [{ ledger: 100, found: false }]);
+  await assert.rejects(c.network.create(c.wasmHash, [], 'deploy-policy'), (error) => error.confirmedUnread === true);
+  assert.equal(c.f.created.length, 1);
+  c.f.reads = [{ ledger: 101, found: true }];
+  const again = await c.network.create(c.wasmHash, [], 'deploy-policy');
+  assert.deepEqual(c.f.created, [again.contractId], 'one contract, created once');
+  // Another creation, with other constructor arguments, is a new one.
+  await c.network.create(c.wasmHash, [xdr.ScVal.scvU32(1)], 'deploy-policy');
+  assert.equal(c.f.created.length, 2);
+});
 
 test('sample preparation preserves the recorded AddressV2 arm without downgrading its payload', async (t) => {
   const f = sampleNetworkFixture(t, undefined, 'v2');
