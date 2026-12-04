@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { syncParent } from './durability.mjs';
@@ -40,6 +40,38 @@ export async function networkPreflight(network) {
   }
 }
 
+/** The program copies `snapshotWalletPrograms` (config.mjs) makes in a session's `programs` directory. */
+const PROGRAM_COPIES = Object.freeze(['ozpb', 'stellar', 'ozpb-execution-runtime']);
+
+/**
+ * Removes program copies left in this work root's other sessions by backends that were killed before
+ * they could remove their own. Call it only while this backend holds its network's port: a work root
+ * serves one network, whose backends all listen on that port, so no other backend of this work root
+ * is running then. Only a `programs` directory of this user's, in a session directory of this user's,
+ * holding nothing but those copies as regular files, is removed; links are never followed, and
+ * anything else is left as it is. The sessions themselves are retained. Never fails: what it cannot
+ * read or remove is left for a later start.
+ */
+export function removeStalePrograms(workRoot, currentSession) {
+  const own = (stat) => stat.uid === process.getuid();
+  let names;
+  try { names = readdirSync(workRoot); } catch { return; }
+  for (const name of names) {
+    const session = join(workRoot, name);
+    if (!name.startsWith('wallet-session-') || session === currentSession) continue;
+    try {
+      const programs = join(session, 'programs');
+      const outer = lstatSync(session);
+      const inner = lstatSync(programs);
+      if (!outer.isDirectory() || !own(outer) || !inner.isDirectory() || !own(inner)) continue;
+      const entries = readdirSync(programs);
+      if (!entries.every((entry) => PROGRAM_COPIES.includes(entry) && lstatSync(join(programs, entry)).isFile())) continue;
+      for (const entry of entries) unlinkSync(join(programs, entry));
+      rmdirSync(programs);
+    } catch { /* missing or changed meanwhile: left for a later start */ }
+  }
+}
+
 /**
  * Assemble trusted local components without invoking any network method or executable. The network
  * is chosen once, by the operator configuration, and recorded first in the session journal.
@@ -53,7 +85,7 @@ export async function createWalletRuntime(configPath, { actionsFactory } = {}) {
     const config = snapshotWalletPrograms(operator, programs);
     const runtime = await assembleRuntime(config, root, actionsFactory);
     runtime.server.once('close', cleanup);
-    return { ...runtime, cleanup };
+    return { ...runtime, cleanup, removeStalePrograms: () => removeStalePrograms(operator.workRoot, root) };
   } catch (error) {
     cleanup();
     throw error;
@@ -98,6 +130,8 @@ export async function startWallet(configPath) {
       resolve();
     });
   });
+  // Holding the port, this is the only backend running from this work root.
+  runtime.removeStalePrograms();
   return runtime;
 }
 

@@ -3,60 +3,14 @@
 // it holds both loopback addresses of localhost:3000 (loopback-guard.test.mjs). Writer and reader
 // refuse a directory or file another user could read, write or replace.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync,
-  symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
+  writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { launchDirectory, readLaunchUrl, removeLaunchUrl, writeLaunchUrl } from '../server/launch.mjs';
+import { backend, root, until } from './fixtures/backend-command.mjs';
 
-const MAIN = fileURLToPath(new URL('../server/main.mjs', import.meta.url));
-const PRELOAD = new URL('./fixtures/backend-cli-preload.mjs', import.meta.url).href;
 const url = (network = 'testnet', fill = 'a') => `http://localhost:3000/policy-builder#session=${fill.repeat(64)}&network=${network}`;
-
-function root(t) {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), 'wallet-launch-')));
-  t.after(() => rmSync(path, { recursive: true, force: true }));
-  return path;
-}
-
-/** A complete testnet operator configuration under `base`, as the backend command takes it. */
-function operator(base) {
-  const executable = join(base, 'ozpb');
-  const workRoot = join(base, 'work');
-  mkdirSync(workRoot, { mode: 0o700 });
-  writeFileSync(executable, '#!/bin/sh\nexit 99\n', { mode: 0o700 });
-  writeFileSync(join(base, 'registry.json'), '{"valid_until":9223372036854775807}', { mode: 0o600 });
-  writeFileSync(join(base, 'roots.json'), '{}', { mode: 0o600 });
-  const path = join(base, 'operator.json');
-  writeFileSync(path, JSON.stringify({ executable, workRoot, rpcUrl: 'https://rpc.example/testnet',
-    registrySnapshotPath: join(base, 'registry.json'), registryRootsPath: join(base, 'roots.json'), registryMinimumVersion: 6 }), { mode: 0o600 });
-  return path;
-}
-
-/** The backend command, run as an operator runs it, with its home under `base` (fixtures/backend-cli-preload.mjs). */
-function backend(t, base) {
-  const home = join(base, 'home');
-  mkdirSync(home, { mode: 0o700 });
-  const child = spawn(process.execPath, ['--import', PRELOAD, MAIN, '--config', operator(base)],
-    { env: { ...process.env, OZPB_TEST_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
-  const output = { stdout: '', stderr: '' };
-  child.stdout.on('data', (chunk) => { output.stdout += chunk; });
-  child.stderr.on('data', (chunk) => { output.stderr += chunk; });
-  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
-  t.after(() => child.kill('SIGKILL'));
-  return { child, output, exited, directory: join(home, '.ozpb-wallet-launch') };
-}
-
-async function until(condition, what, ms = 20_000) {
-  const deadline = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
 
 test('the backend command never prints its session URL: it leaves it in the private launch directory', async (t) => {
   const run = backend(t, root(t));
