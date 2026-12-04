@@ -265,7 +265,16 @@ set `TMPDIR` to a private directory. Your own parents' cargo configuration still
 `~/.cargo/config.toml` does. A read-only mount is trusted as nobody can write through it, though
 it may be a view of a directory others write to elsewhere; macOS access-control entries
 (`chmod +a`) are not read. Against both, a `.cargo` (other than your cargo home) or a `Cargo.toml`
-already in the build directory or any parent is refused too.
+already in the build directory or any parent is refused too. The cargo and rustup homes the
+builder is handed (`CARGO_HOME` and `RUSTUP_HOME`, else `~/.cargo` and `~/.rustup`) decide the
+compiler as well: cargo's `config.toml` there can name a `rustc` wrapper, and rustup's home holds
+the toolchains. So each home, and every directory above it, must be owned by you or root and
+writable by nobody else, a read-only mount qualifying as above. Above a home, a root-owned sticky
+directory such as `/tmp` qualifies too, since nobody else can rename or remove your entries in
+it; not as the directory a home that does not exist yet would be created in, where anyone could
+create it first. Otherwise the build is refused with `E_BUILD_UNAVAILABLE` before anything runs,
+as it is for a `~/.cargo` that a umask of 002 left group-writable (`chmod go-w` it). The builder
+is handed each home's resolved path.
 
 **A policy the network cannot take is refused.** The network accepts contract code up to its
 `contractMaxSizeBytes` setting, 131,072 bytes on mainnet. A policy compiles in the exact argument

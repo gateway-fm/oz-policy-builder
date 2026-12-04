@@ -726,14 +726,73 @@ fn workspace_parent() -> Result<PathBuf, BuildError> {
 /// Cargo's own home, by the rule `sanitize_build_environment` passes to the builder.
 #[cfg(unix)]
 fn cargo_home() -> Option<PathBuf> {
-    std::env::var_os("CARGO_HOME")
+    toolchain_home("CARGO_HOME", ".cargo")
+}
+
+/// Where cargo (`CARGO_HOME`, else `.cargo`) or rustup (`RUSTUP_HOME`, else `.rustup`) keeps its
+/// home: the variable, else that directory in the user's home, found as both tools find it.
+fn toolchain_home(variable: &str, in_user_home: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| user_home().map(|home| home.join(in_user_home)))
+}
+
+/// `HOME`, else the account's home directory, as cargo and rustup find it.
+#[cfg(unix)]
+fn user_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|home| home.is_absolute())
-                .map(|home| home.join(".cargo"))
+            nix::unistd::User::from_uid(nix::unistd::getuid())
+                .ok()
+                .flatten()
+                .map(|user| user.dir)
         })
+}
+
+#[cfg(not(unix))]
+fn user_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The cargo and rustup homes the builder is handed, each found as the tool would find it
+/// ([`toolchain_home`]) and then resolved and checked ([`private_home`]), so that the directory
+/// checked is the directory used. A home that cannot be found is not handed on: the tool then
+/// finds none either.
+fn toolchain_homes() -> Result<Vec<(&'static str, PathBuf)>, BuildError> {
+    let mut homes = Vec::new();
+    for (variable, tool, in_user_home, decides) in [
+        (
+            "CARGO_HOME",
+            "cargo",
+            ".cargo",
+            "its configuration can name a wrapper that runs in place of the compiler",
+        ),
+        (
+            "RUSTUP_HOME",
+            "rustup",
+            ".rustup",
+            "its toolchains are the compiler",
+        ),
+    ] {
+        let Some(home) = toolchain_home(variable, in_user_home) else {
+            continue;
+        };
+        let checked = private_home(&home).map_err(|reason| {
+            BuildError::Unavailable(format!(
+                "the {tool} home ({variable}, else {in_user_home} in your home directory) \
+                 {reason}; {decides}, so the home and every directory above it must be writable \
+                 by nobody but you and root (a root-owned sticky directory such as /tmp above it \
+                 qualifies): make it so, or set {variable} to a home that is"
+            ))
+        })?;
+        homes.push((variable, checked));
+    }
+    Ok(homes)
 }
 
 #[cfg(not(unix))]
@@ -834,6 +893,79 @@ fn private_ancestry(dir: &Path, cargo_home: Option<&Path>) -> Result<PathBuf, &'
 fn on_read_only_mount(path: &Path) -> bool {
     use nix::sys::statvfs::{statvfs, FsFlags};
     statvfs(path).is_ok_and(|stats| stats.flags().contains(FsFlags::ST_RDONLY))
+}
+
+/// `home`, a cargo or rustup home the builder is handed, resolved (the part that exists, with
+/// the rest the tool would create below it), when only root and this user can change it or any
+/// directory above it; otherwise why not. The path stays out of the reason, as in
+/// [`private_ancestry`].
+///
+/// A home decides the compiler: cargo's `config.toml` there can name a `rustc` wrapper, and
+/// rustup's toolchains are the compiler. So the home and each directory above it must be owned
+/// by root or this user and not writable by its group or by every user, as a build directory's
+/// parents must, a read-only mount qualifying on the same terms. Above the home, a root-owned
+/// sticky directory qualifies as well, such as `/tmp` or a disposable worker's `/tmp/ozpb`:
+/// others can add entries to it but cannot rename or remove root's or this user's, so the path
+/// still leads where it did. Not the directory a home that does not exist yet would be created
+/// in, though, since anyone who can add an entry there can create the home first.
+#[cfg(unix)]
+fn private_home(home: &Path) -> Result<PathBuf, &'static str> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    if !home.is_absolute() {
+        return Err("is not an absolute path");
+    }
+    let mut existing = home;
+    let mut created = Vec::new();
+    loop {
+        match std::fs::symlink_metadata(existing) {
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                match existing.components().next_back() {
+                    Some(Component::Normal(name)) => created.push(name),
+                    _ => return Err("could not be resolved"),
+                }
+                existing = existing.parent().ok_or("could not be resolved")?;
+            }
+            Err(_) => return Err("could not be inspected"),
+        }
+    }
+    // Resolved: a link is only a name, and the tool follows it.
+    let resolved = std::fs::canonicalize(existing).map_err(|_| "could not be resolved")?;
+    let uid = nix::unistd::getuid().as_raw();
+    for ancestor in resolved.ancestors() {
+        let deepest = ancestor == resolved;
+        let metadata =
+            std::fs::metadata(ancestor).map_err(|_| "has a parent that could not be inspected")?;
+        let mode = metadata.permissions().mode();
+        let foreign = metadata.uid() != 0 && metadata.uid() != uid;
+        let roots_sticky = metadata.uid() == 0 && mode & 0o1000 != 0;
+        let shared = mode & 0o022 != 0 && (deepest || !roots_sticky);
+        if (foreign || shared) && !on_read_only_mount(ancestor) {
+            return Err(match (deepest, created.is_empty(), foreign) {
+                (true, true, true) => "is owned by another user",
+                (true, true, false) => "is writable by its group or by every user",
+                (true, false, true) => {
+                    "does not exist, and the directory it would be created in is owned by \
+                     another user"
+                }
+                (true, false, false) => {
+                    "does not exist, and the directory it would be created in is writable by its \
+                     group or by every user"
+                }
+                (false, _, true) => "has a parent owned by another user",
+                (false, _, false) => "has a parent writable by its group or by every user",
+            });
+        }
+    }
+    Ok(created
+        .into_iter()
+        .rev()
+        .fold(resolved, |path, name| path.join(name)))
+}
+
+#[cfg(not(unix))]
+fn private_home(home: &Path) -> Result<PathBuf, &'static str> {
+    Ok(home.to_path_buf())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1387,7 +1519,7 @@ fn build_local_in(
         &manifest_path,
         &output_dir,
         &target_dir,
-    );
+    )?;
     let remaining = deadline.saturating_duration_since(std::time::Instant::now());
     let output = run_bounded_until(command, remaining, config.cancel.as_ref())?;
     if !output.status.success() {
@@ -1852,9 +1984,9 @@ fn build_command(
     manifest_path: &Path,
     output_dir: &Path,
     target_dir: &Path,
-) -> Command {
+) -> Result<Command, BuildError> {
     let mut command = Command::new(&config.stellar_binary);
-    sanitize_build_environment(&mut command);
+    sanitize_build_environment(&mut command)?;
     command
         .args(BUILD_ARGS)
         .arg("--manifest-path")
@@ -1876,7 +2008,7 @@ fn build_command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     clear_inherited_toolchain_selection(&mut command);
-    command
+    Ok(command)
 }
 
 /// Every inherited variable that can change which compiler runs or what it emits.
@@ -1933,11 +2065,14 @@ const INHERITED_COMPILER_SELECTORS: &[&str] = &[
 /// the source decides the compiler.
 ///
 /// Deliberately **not** cleared. `RUSTDOCFLAGS` reaches rustdoc only and never the Wasm.
-/// `RUSTUP_HOME` and `CARGO_HOME` relocate installations rather than substitute a compiler;
-/// removing them would break a legitimate non-default setup, and their failure mode is a loud
-/// "toolchain not found" rather than a quietly different artifact. `CARGO` names the cargo binary
-/// for build scripts and does not redirect which cargo the builder invokes — selecting a binary by
-/// `PATH` is a separate problem, and one that clearing the environment cannot solve.
+/// `RUSTUP_HOME` and `CARGO_HOME` stay, since removing them would break a legitimate non-default
+/// setup, but they can substitute a compiler as surely as the names above: cargo's `config.toml`
+/// in its home can name a `rustc` wrapper, and rustup's home holds the toolchains themselves. So
+/// [`sanitize_build_environment`] hands each one on resolved, and refuses it unless only root and
+/// this user can change it or any directory above it ([`toolchain_homes`]). `CARGO` names the
+/// cargo binary for build scripts and does not redirect which cargo the builder invokes —
+/// selecting a binary by `PATH` is a separate problem, and one that clearing the environment
+/// cannot solve.
 fn clear_inherited_toolchain_selection(command: &mut Command) {
     for name in INHERITED_COMPILER_SELECTORS {
         command.env_remove(name);
@@ -1950,19 +2085,11 @@ fn clear_inherited_toolchain_selection(command: &mut Command) {
 /// inherited environment would expose CI tokens, cloud credentials, signing material, and every
 /// unrelated application secret to those processes. The allowlist contains only what rustup and
 /// Cargo need to locate the pinned tools/cache plus platform temporary/certificate settings. It
-/// deliberately excludes proxy variables and all compiler selectors.
-fn sanitize_build_environment(command: &mut Command) {
-    let original_home = std::env::var_os("HOME");
-    let cargo_home = std::env::var_os("CARGO_HOME").or_else(|| {
-        original_home
-            .as_ref()
-            .map(|home| Path::new(home).join(".cargo").into())
-    });
-    let rustup_home = std::env::var_os("RUSTUP_HOME").or_else(|| {
-        original_home
-            .as_ref()
-            .map(|home| Path::new(home).join(".rustup").into())
-    });
+/// deliberately excludes proxy variables and all compiler selectors. The cargo and rustup homes
+/// are handed on resolved, and a home others can change refuses the build before anything starts
+/// ([`toolchain_homes`]).
+fn sanitize_build_environment(command: &mut Command) -> Result<(), BuildError> {
+    let homes = toolchain_homes()?;
 
     command.env_clear();
     for name in [
@@ -1986,12 +2113,10 @@ fn sanitize_build_environment(command: &mut Command) {
             command.env(name, value);
         }
     }
-    if let Some(value) = cargo_home {
-        command.env("CARGO_HOME", value);
+    for (variable, home) in homes {
+        command.env(variable, home);
     }
-    if let Some(value) = rustup_home {
-        command.env("RUSTUP_HOME", value);
-    }
+    Ok(())
 }
 
 /// Probe a build tool's version, **from the directory the build itself runs in**.
@@ -2005,7 +2130,7 @@ fn sanitize_build_environment(command: &mut Command) {
 /// caller's working directory.
 fn command_version(binary: &Path, from: &Path, timeout: Duration) -> Result<String, BuildError> {
     let mut command = Command::new(binary);
-    sanitize_build_environment(&mut command);
+    sanitize_build_environment(&mut command)?;
     command
         .arg("--version")
         .current_dir(from)
@@ -3701,7 +3826,8 @@ mod tests {
             &dir.path().join("Cargo.toml"),
             &dir.path().join("out"),
             &dir.path().join("target"),
-        );
+        )
+        .unwrap();
 
         let explicitly_carried: std::collections::BTreeSet<String> = command
             .get_envs()
@@ -3758,7 +3884,7 @@ mod tests {
         let previous = std::env::var_os("RUSTUP_AUTO_INSTALL");
         std::env::set_var("RUSTUP_AUTO_INSTALL", "0");
         let mut command = Command::new("env");
-        sanitize_build_environment(&mut command);
+        sanitize_build_environment(&mut command).unwrap();
         let output = command.output().unwrap();
         match previous {
             Some(value) => std::env::set_var("RUSTUP_AUTO_INSTALL", value),
@@ -3856,7 +3982,7 @@ mod tests {
         let previous = std::env::var_os(SECRET);
         std::env::set_var(SECRET, "must-not-reach-generated-code");
         let mut command = Command::new("env");
-        sanitize_build_environment(&mut command);
+        sanitize_build_environment(&mut command).unwrap();
         let output = command.output().unwrap();
         match previous {
             Some(value) => std::env::set_var(SECRET, value),
@@ -4168,6 +4294,160 @@ mod tests {
             }
         }
         assert!(workspace_parent_from(&below_home, None, own.as_deref()).is_err());
+    }
+
+    /// A toolchain home decides the compiler as surely as the build directory's parents do:
+    /// cargo's `config.toml` there can name a `rustc` wrapper, and rustup's toolchains are the
+    /// compiler. One every user can write stops the build before the builder starts. The homes
+    /// are the process's environment, so the build runs in a child process of this test.
+    #[test]
+    #[cfg(unix)]
+    fn a_toolchain_home_every_user_can_write_stops_the_build_before_the_builder_starts() {
+        const CHILD: &str = "OZPB_TEST_TOOLCHAIN_HOME_CHILD";
+        if let Some(base) = std::env::var_os(CHILD) {
+            let base = PathBuf::from(base);
+            let started = base.join("started");
+            let script = fixture_script(&base, &format!(": > {}\nexit 1", started.display()));
+            let pins = Pins::default();
+            let crate_files = generated("source");
+            let request = BuildRequest {
+                generated: &crate_files,
+                spec_hash: sha256(b"spec"),
+                registry_snapshot: sha256(b"registry"),
+                rule_index: 0,
+                template_family: "policy-templates/scope@1",
+                pins: &pins,
+            };
+            let config = BuildConfig {
+                stellar_binary: script,
+                target_dir: Some(base.join("target")),
+                ..BuildConfig::default()
+            };
+            println!("outcome={:?}", build_local_in(&request, &config, &base));
+            return;
+        }
+        let base = private_base();
+        let shared = base.path().join("shared");
+        directory(&shared, 0o777);
+        for variable in ["CARGO_HOME", "RUSTUP_HOME"] {
+            let run = base.path().join(variable.to_lowercase());
+            directory(&run, 0o700);
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "tests::a_toolchain_home_every_user_can_write_stops_the_build_before_the_builder_starts",
+                    "--nocapture",
+                ])
+                .env(CHILD, &run)
+                .env(variable, &shared)
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                !run.join("started").exists(),
+                "the builder started with a {variable} every user can write"
+            );
+            let outcome = stdout
+                .lines()
+                .find_map(|line| line.strip_prefix("outcome="))
+                .unwrap_or_else(|| panic!("the child reported no outcome: {stdout}"));
+            assert!(
+                outcome.starts_with("Err(Unavailable(")
+                    && outcome.contains(variable)
+                    && outcome.contains("writable by its group or by every user")
+                    && !outcome.contains(".ozpb-ancestry-"),
+                "{outcome}"
+            );
+        }
+    }
+
+    /// A toolchain home and every directory above it may be changed by root and this user only,
+    /// the rule a build directory's parents follow. A home that does not exist yet is held to it
+    /// in the directory it would be created in. A link counts where it leads.
+    #[test]
+    #[cfg(unix)]
+    fn a_toolchain_home_another_user_can_change_is_refused() {
+        let base = private_base();
+        let private = base.path().join("private");
+        directory(&private, 0o700);
+        let resolved = private.canonicalize().unwrap();
+        assert_eq!(private_home(&private), Ok(resolved.clone()));
+        // Not there yet: cargo or rustup creates it, in a directory only this user can write.
+        assert_eq!(
+            private_home(&private.join("cargo")),
+            Ok(resolved.join("cargo"))
+        );
+
+        let group = base.path().join("group");
+        directory(&group, 0o770);
+        let everyone = base.path().join("everyone");
+        directory(&everyone, 0o707);
+        // Sticky is no help to the home itself: anyone could add a `config.toml` to it.
+        let own_sticky = base.path().join("sticky");
+        directory(&own_sticky, 0o1777);
+        let under_everyone = everyone.join("home");
+        directory(&under_everyone, 0o700);
+        // Above a home, only root's own sticky directory is trusted, as `/tmp` is.
+        let under_own_sticky = own_sticky.join("home");
+        directory(&under_own_sticky, 0o700);
+        let link = private.join("link");
+        std::os::unix::fs::symlink(&under_everyone, &link).unwrap();
+        let shared = "is writable by its group or by every user";
+        let shared_parent = "has a parent writable by its group or by every user";
+        for (refused, reason) in [
+            (&group, shared),
+            (&everyone, shared),
+            (&own_sticky, shared),
+            (&under_everyone, shared_parent),
+            (&under_own_sticky, shared_parent),
+            (&link, shared_parent),
+            (
+                &everyone.join("cargo"),
+                "does not exist, and the directory it would be created in is writable by its \
+                 group or by every user",
+            ),
+        ] {
+            assert_eq!(private_home(refused), Err(reason), "{refused:?}");
+        }
+        assert_eq!(
+            private_home(Path::new("relative/.cargo")),
+            Err("is not an absolute path")
+        );
+    }
+
+    /// Root's sticky `/tmp` above a home leaves it in place: others can add entries there but
+    /// cannot rename or remove this user's. A disposable worker's cargo home sits under such a
+    /// mount (`/tmp/ozpb/cargo`, below a root-owned `1777` tmpfs). A home that does not exist yet
+    /// directly in it is refused, since anyone could create it first.
+    #[test]
+    #[cfg(unix)]
+    fn a_toolchain_home_under_roots_sticky_tmp_is_accepted_unless_anyone_could_create_it() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let tmp = Path::new("/tmp").canonicalize().unwrap();
+        let metadata = std::fs::metadata(&tmp).unwrap();
+        assert!(
+            metadata.uid() == 0 && metadata.permissions().mode() & 0o1777 == 0o1777,
+            "this test needs root's sticky /tmp"
+        );
+        let home = tempfile::Builder::new()
+            .prefix("ozpb-home-")
+            .tempdir_in(&tmp)
+            .unwrap();
+        let resolved = home.path().canonicalize().unwrap();
+        assert_eq!(private_home(home.path()), Ok(resolved.clone()));
+        assert_eq!(
+            private_home(&home.path().join("cargo")),
+            Ok(resolved.join("cargo"))
+        );
+        let mut absent = resolved.into_os_string();
+        absent.push("-absent");
+        assert_eq!(
+            private_home(Path::new(&absent)),
+            Err(
+                "does not exist, and the directory it would be created in is writable by its \
+                 group or by every user"
+            )
+        );
     }
 
     /// Where the temporary directory is shared — `/tmp` on Linux — the user's cache stands in,
