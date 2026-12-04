@@ -8,12 +8,15 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 spec = importlib.util.spec_from_file_location("guard", Path(__file__).with_name("check-advisory-exception.py"))
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 TODAY = datetime.date(2026, 10, 27)
+REPO = Path(__file__).resolve().parent.parent
+POLICIES = ("golden-transfer-policy", "range-transfer-policy", "soroswap-swap-policy", "two-payment-policy")
 
 
 class ExceptionTests(unittest.TestCase):
@@ -33,6 +36,12 @@ class ExceptionTests(unittest.TestCase):
             packages = [] if name == "Cargo.lock" else self.packages
             self.write_lock(name, packages)
             self.policy["lock_inventories"][name] = guard.fingerprint({"package": packages})
+        for name in POLICIES:
+            manifest = self.root / "contracts" / name / "Cargo.toml"
+            self.write_lock(f"contracts/{name}/Cargo.lock", self.packages)
+            manifest.touch()
+        for name in ("Cargo.toml", "deny-standalone.toml"):
+            shutil.copyfile(REPO / "contracts" / name, self.root / "contracts" / name)
         self.write_policy()
 
     def write_lock(self, name, packages):
@@ -131,13 +140,44 @@ printf '%s\\n' "$*" >> "$OZPB_TEST_CARGO_LOG"
         self.assertIn("exception expired", result.stderr)
         self.assertFalse((self.root / "cargo.log").exists())
 
-    def test_all_six_audits_forbid_lockfile_updates(self):
+    def permit_workspace_exception_for_gate_test(self):
         self.policy["expires_utc"] = str(datetime.datetime.now(datetime.timezone.utc).date()
                                          + datetime.timedelta(days=1))
         self.write_policy()
+
+    def test_all_locked_manifests_use_their_scoped_advisory_policy(self):
+        self.permit_workspace_exception_for_gate_test()
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len((self.root / "cargo.log").read_text().splitlines()), 6)
+        actual = []
+        for line in (self.root / "cargo.log").read_text().splitlines():
+            args = line.split()
+            self.assertIn("--locked", args)
+            manifest = args[args.index("--manifest-path") + 1] if "--manifest-path" in args else "Cargo.toml"
+            config = args[args.index("--config") + 1] if "--config" in args else "deny.toml"
+            checks = args[args.index("check") + 1:]
+            if "-A" in checks:
+                checks = checks[:checks.index("-A")]
+            actual.append((manifest, config, tuple(checks)))
+
+        manifests = ["Cargo.toml", "contracts/Cargo.toml", "execution-runtime/Cargo.toml"]
+        policies = [f"contracts/{name}/Cargo.toml" for name in POLICIES]
+        expected = [(manifest, "deny.toml", ("licenses", "bans", "sources"))
+                    for manifest in manifests + policies]
+        expected.extend((manifest, "deny.toml", ("advisories",)) for manifest in manifests)
+        expected.extend((manifest, "contracts/deny-standalone.toml", ("advisories",)) for manifest in policies)
+        self.assertCountEqual(actual, expected)
+        policy = tomllib.loads((self.root / "contracts/deny-standalone.toml").read_text())["advisories"]
+        self.assertEqual(policy["ignore"], [])
+        self.assertEqual(policy["yanked"], "deny")
+
+    def test_missing_declared_standalone_lock_fails(self):
+        self.permit_workspace_exception_for_gate_test()
+        lock = Path("contracts") / POLICIES[0] / "Cargo.lock"
+        (self.root / lock).unlink()
+        result = self.run_gate()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(lock), result.stderr)
 
 
 if __name__ == "__main__":
