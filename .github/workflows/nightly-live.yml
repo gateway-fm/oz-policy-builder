@@ -66,6 +66,7 @@ on:
       - 'scripts/test-native-execution.sh'
       - 'scripts/test-atomic-live-helper.sh'
       - 'scripts/test-captured-target.sh'
+      - 'scripts/run-required-tests.sh'
       - 'scripts/*-fixture.py'
       - '.github/workflows/nightly-live.yml'
   schedule:
@@ -264,9 +265,13 @@ jobs:
       # The two tests that are #[ignore]d in ci.yml precisely because they need this
       # toolchain: the golden E2E build, and the boundary shapes a parse check cannot vouch
       # for (i128::MIN/MAX literals, a zero-argument tuple, the longest legal symbol, the
-      # max_calls bounds).
-      - name: real-compile tests (normally #[ignore]d)
-        run: cargo test -p ozpb-build-runner -- --ignored --test-threads=1
+      # max_calls bounds). Cargo passes a run that matched no test, so each is required by name.
+      - name: "real-compile tests (normally #[ignore]d)"
+        run: |
+          bash scripts/run-required-tests.sh \
+            tests::pinned_golden_contract_builds_to_a_manifest_bound_wasm \
+            tests::boundary_specs_compile_to_wasm \
+            -- -p ozpb-build-runner -- --ignored --test-threads=1
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

@@ -179,7 +179,11 @@ if [ "$MODE" = release ]; then
         || { echo "  WASM DIFFERS: $H1 vs $H2"; exit 1; }
 
     echo "== 6b. real builder boundary + metadata reconciliation tests =="
-    cargo test --locked -p ozpb-build-runner -- --ignored --test-threads=1
+    # Cargo passes a run that matched no test, so each ignored test is required by name.
+    bash scripts/run-required-tests.sh \
+        tests::pinned_golden_contract_builds_to_a_manifest_bound_wasm \
+        tests::boundary_specs_compile_to_wasm \
+        -- -p ozpb-build-runner -- --ignored --test-threads=1
 else
     echo "  OFFLINE: wasm reproducibility not run"
     echo "  OFFLINE: ignored real-builder tests not run"
