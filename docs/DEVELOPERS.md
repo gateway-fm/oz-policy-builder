@@ -556,9 +556,14 @@ Its rules (all fail-closed — ambiguity is an error, never a guess):
   can't silently broaden the grant).
 - **Lifetime and call cap are required decisions.** `valid_until_ledger`, or
   `no_expiry_acknowledged: true`; `max_calls`, or `unlimited_calls_acknowledged: true` (absent
-  reads as `false`). Neither answer is an `E_NEEDS_DECISION` finding; both answers to one
-  question (a cap and the unlimited acknowledgement, or an expiry ledger and the no-expiry
-  acknowledgement) are contradictory, an `E_INVALID_DECISION` finding. A refusal lists every
+  reads as `false`). Neither answer is an `E_NEEDS_DECISION` finding. A number that bounds
+  nothing in practice asks the same question: an expiry more than 3,110,400 ledgers (mainnet's
+  `maxEntryTtl`, about 180 days) after the newest ledger in the evidence, or at `4294967295`,
+  needs the no-expiry acknowledgement, and `max_calls` of `4294967295` the unlimited one.
+  Otherwise both answers to one question (a cap and the unlimited acknowledgement, or an expiry
+  ledger and the no-expiry acknowledgement) are contradictory, an `E_INVALID_DECISION` finding.
+  The rationale states the lifetime in ledgers after that evidence ledger, and flags an
+  acknowledged one. A refusal lists every
   finding in `details` under the first one's code. Before v1.0.0 a null `max_calls` alone produced
   an uncapped grant and a contradictory lifetime kept the ledger; those are the breaking changes
   in the [release notes](release-notes/v1.0.0.md).
