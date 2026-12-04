@@ -53,7 +53,10 @@ authorizer is the operation's own source account when the operation names one, o
 
 A simulation's entries are kept as returned. Record mode emits one for each address whose
 `require_auth` the simulated call reached, unsigned and with a placeholder nonce. They describe
-what the call would require, and no entry in them claims a signature.
+what the call would require, and no entry in them claims a signature. The envelope simulated
+carries no entries of its own: record mode is how they are found out, and entries already in it
+would stay in the recording's envelope without being what it evidences. Such an envelope is
+refused before any request.
 
 A consumed nonce proves only that the network checked the entry. Under `rpc_reported` it is
 still the endpoint's report, and under `self_supplied` the importer's.

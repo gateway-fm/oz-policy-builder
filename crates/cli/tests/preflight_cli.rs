@@ -168,7 +168,7 @@ fn simulate_reads_its_envelope_from_a_bounded_file_as_it_would_inline() {
     let directory = tempfile::tempdir().expect("temporary envelope directory");
     let file = directory.path().join("unsigned.xdr.base64");
     for (contents, reaches_the_network) in [
-        (preflight_rpc::envelope(), true),
+        (preflight_rpc::unauthorized_envelope(), true),
         ("not-base64".to_string(), false),
     ] {
         std::fs::write(&file, format!("{contents}\n")).expect("write envelope file");

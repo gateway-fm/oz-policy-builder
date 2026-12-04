@@ -154,13 +154,29 @@ fn a_captured_get_transaction_response_records() {
 #[test]
 fn a_captured_simulation_response_records() {
     let transport = Replay::new();
-    // The envelope only has to be well-formed: the captured simulation response is what the
-    // parser consumes.
-    let envelope = captured("getTransaction")
-        .get("envelopeXdr")
-        .and_then(|v| v.as_str())
-        .expect("captured envelopeXdr")
-        .to_string();
+    // The envelope only has to be well-formed, and carry no authorization, as a transaction
+    // does before record mode finds out what it needs: the captured transaction's own entries
+    // are taken out. The captured simulation response is what the parser consumes.
+    let mut envelope = stellar_xdr::TransactionEnvelope::from_xdr_base64(
+        captured("getTransaction")
+            .get("envelopeXdr")
+            .and_then(|v| v.as_str())
+            .expect("captured envelopeXdr"),
+        stellar_xdr::Limits::none(),
+    )
+    .expect("captured envelope XDR");
+    let stellar_xdr::TransactionEnvelope::Tx(v1) = &mut envelope else {
+        panic!("the captured transaction is a v1 envelope");
+    };
+    let mut operations = v1.tx.operations.to_vec();
+    for operation in &mut operations {
+        if let stellar_xdr::OperationBody::InvokeHostFunction(invoke) = &mut operation.body {
+            invoke.auth = Default::default();
+        }
+    }
+    v1.tx.operations = operations.try_into().expect("the same operations");
+    let envelope = stellar_xdr::WriteXdr::to_xdr_base64(&envelope, stellar_xdr::Limits::none())
+        .expect("envelope XDR");
 
     let snapshot = simulate_transaction(&transport, NETWORK, &envelope)
         .expect("a real simulateTransaction response must record");

@@ -105,8 +105,9 @@ cargo build -p ozpb-cli          # produces target/debug/ozpb
 # 1. record a transaction (by hash, via any Stellar RPC) → RecordingBundle JSON
 ozpb record --tx-hash <hash> --rpc-url https://rpc.testnet.stellar.gateway.fm \
   --network "Test SDF Network ; September 2015" > rec.json
-# …or by simulating an unsigned envelope in record mode, read from a file so it stays out of
-# shell history and process arguments (`--envelope-xdr` takes it inline, for scripts):
+# …or by simulating an unsigned envelope, before any authorization entry, in record mode, read
+# from a file so it stays out of shell history and process arguments (`--envelope-xdr` takes it
+# inline, for scripts):
 ozpb simulate --envelope-file unsigned.xdr.base64 \
   --rpc-url https://rpc.testnet.stellar.gateway.fm \
   --network "Test SDF Network ; September 2015" > rec.json

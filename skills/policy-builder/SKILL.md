@@ -24,7 +24,8 @@ conversation's language, keep the card labels below in English and ask for the w
 ## Record the authorization
 
 Ask for one of these inputs: a recent executed transaction hash, an unsigned transaction
-envelope to simulate, a raw-XDR evidence document, or an existing `RecordingBundle`.
+envelope to simulate (before any authorization entry: one that already carries entries is
+refused), a raw-XDR evidence document, or an existing `RecordingBundle`.
 Use `record_transaction` for a hash and `record_simulation` for an envelope. Use
 `import_recording` only for the raw-XDR document; its input requires
 `network_passphrase`, `envelope_xdr_base64`, and `successful`, with optional result XDR,

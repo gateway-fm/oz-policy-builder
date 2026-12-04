@@ -683,11 +683,30 @@ pub fn simulate_transaction<T: RpcTransport>(
 /// records Soroban invocations, so that operation must be an `InvokeHostFunction`. The
 /// endpoint also refuses any memo before it simulates ("Soroban transactions do not support
 /// memos").
+///
+/// Record mode is how the authorization a call needs is found out, so the operation carries no
+/// authorization entries yet. Entries already there are not what the recording evidences, which
+/// is only what the endpoint returns, though the recording would keep them in its envelope; and
+/// a signed one is a live authorization. Such an envelope is refused as the caller's, as native
+/// target capture refuses it.
 fn validate_simulation_envelope(
     envelope_xdr_base64: &str,
 ) -> Result<TransactionEnvelope, RpcError> {
     let envelope = decode_envelope(envelope_xdr_base64)?;
     simulation_shape(&envelope).map_err(RpcError::Malformed)?;
+    let authorized = envelope_operations(&envelope).iter().any(|operation| {
+        matches!(
+            &operation.body,
+            stellar_xdr::OperationBody::InvokeHostFunction(invoke) if !invoke.auth.is_empty()
+        )
+    });
+    if authorized {
+        return Err(RpcError::UnsupportedEnvelope(
+            "simulation refused: the envelope already carries authorization entries; record \
+             mode returns the entries the call needs, so simulate the transaction without them"
+                .to_string(),
+        ));
+    }
     Ok(envelope)
 }
 
@@ -2190,7 +2209,8 @@ mod tests {
 
     #[test]
     fn simulate_collects_record_mode_auth_entries() {
-        let (envelope, _) = fixture_envelope_and_meta();
+        // The transaction as it is simulated: before any authorization.
+        let envelope = base64(&fx::envelope_with(vec![]));
         let t = CannedTransport {
             result: json!({
                 "results": [{ "auth": [] }],
@@ -2204,12 +2224,54 @@ mod tests {
         assert_eq!(snap.trust().as_str(), "rpc_reported");
     }
 
+    /// Record mode is how the authorization a call needs is found out, so the envelope it
+    /// simulates carries none yet. Entries already in it are not what the recording evidences —
+    /// that is only what the endpoint returns — yet the recording would keep them in its
+    /// envelope; and a signed one is a live authorization, sent for nothing. Refused before any
+    /// request, as native target capture refuses it.
+    #[test]
+    fn simulation_refuses_an_envelope_that_already_carries_authorization() {
+        let simulation = || CannedTransport {
+            result: json!({
+                "results": [{ "auth": [] }],
+                "stateChanges": [],
+                "latestLedger": 4200101
+            }),
+            last_method: RefCell::new(String::new()),
+        };
+        // Control: the same transaction carrying no entries is simulated.
+        let accepted = simulation();
+        simulate_transaction(&accepted, NET, &base64(&fx::envelope_with(vec![])))
+            .expect("an envelope with no authorization entries is what record mode takes");
+        assert_eq!(*accepted.last_method.borrow(), "getLedgerEntries");
+
+        for entry in [
+            fx::auth_entry(stellar_xdr::SorobanCredentials::SourceAccount),
+            fx::auth_entry(fx::address_credentials(fx::FIXTURE_NONCE)),
+        ] {
+            let transport = simulation();
+            let error =
+                simulate_transaction(&transport, NET, &base64(&fx::envelope_with(vec![entry])))
+                    .expect_err("an envelope already carrying authorization must be refused");
+            assert!(
+                matches!(&error, RpcError::UnsupportedEnvelope(message)
+                    if message.contains("already carries authorization entries")),
+                "the refusal names the caller's envelope and what is wrong with it: {error}"
+            );
+            assert!(
+                transport.last_method.borrow().is_empty(),
+                "nothing may be sent to the endpoint before the envelope is checked: {}",
+                transport.last_method.borrow()
+            );
+        }
+    }
+
     /// The caller's envelope is checked here before it is sent anywhere: an oversized blob, a
     /// string that is not XDR, or a shape simulation cannot take is refused locally instead of
     /// spending the endpoint's time and bandwidth to be told so.
     #[test]
     fn the_simulation_envelope_is_validated_before_network_io() {
-        let (valid, _) = fixture_envelope_and_meta();
+        let valid = base64(&fx::envelope_with(vec![]));
         let simulation = || CannedTransport {
             result: json!({
                 "results": [{ "auth": [] }],

@@ -731,6 +731,25 @@ pub(crate) mod tests {
             .expect("envelope XDR")
     }
 
+    /// The example invocation as record mode simulates it: before any authorization entry.
+    fn unauthorized_envelope() -> String {
+        use stellar_xdr::{Limits, OperationBody, TransactionEnvelope, WriteXdr};
+        let mut envelope = example_envelope();
+        let TransactionEnvelope::Tx(v1) = &mut envelope else {
+            panic!("the example envelope is a v1 transaction");
+        };
+        let mut operations = v1.tx.operations.to_vec();
+        for operation in &mut operations {
+            if let OperationBody::InvokeHostFunction(invoke) = &mut operation.body {
+                invoke.auth = Default::default();
+            }
+        }
+        v1.tx.operations = operations.try_into().expect("the same operations");
+        envelope
+            .to_xdr_base64(Limits::none())
+            .expect("envelope XDR")
+    }
+
     /// The example invocation with one transaction signature added.
     pub(crate) fn signed_envelope() -> String {
         use stellar_xdr::{
@@ -834,7 +853,7 @@ pub(crate) mod tests {
             (
                 "record_simulation",
                 Box::new(move |t| {
-                    ozpb_source_rpc::simulate_transaction(t, passphrase, &unsigned_envelope())
+                    ozpb_source_rpc::simulate_transaction(t, passphrase, &unauthorized_envelope())
                         .unwrap_err()
                 }),
             ),
