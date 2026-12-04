@@ -13,7 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Check the expiry and reviewed dependency inventory before any advisory can be ignored.
+# Check each accepted advisory's expiry, reviewed inventories and applicability before any is ignored.
 python3 scripts/check-advisory-exception.py
 
 # Every generated policy embeds contracts/golden-transfer-policy/Cargo.lock with only its root
@@ -77,10 +77,11 @@ echo "== security advisories (RustSec; all workspaces; fail closed) =="
 # Runs over all workspaces — contracts and native execution have separate
 # Soroban SDK dependency graphs. A missing/unreachable database is not evidence that the dependency
 # tree is safe, so cargo-deny's non-zero verdict is propagated unchanged.
-# Two shared ignores belong to the Soroban trees (the temporary crypto-bigint exception and
-# an unmaintained build-time macro crate), so this run cannot match them; it is the
-# shared-config artefact above, silenced on the side that does not own them. The contracts
-# run below keeps the warning, which is where a stale Soroban ignore would surface.
+# Three shared ignores belong to the Soroban trees (the temporary crypto-bigint and
+# curve25519-dalek exceptions and an unmaintained build-time macro crate), so this run cannot
+# match them; it is the shared-config artefact above, silenced on the side that does not own
+# them. The contracts run below keeps the warning, which is where a stale Soroban ignore would
+# surface.
 # The chrono ignore (RUSTSEC-2026-0543) is the reverse: it belongs to this toolkit tree,
 # reached through rmcp, so the contracts run always warns that it was not detected there —
 # expected, not a stale entry. Silencing the warning here means nothing reports the chrono
