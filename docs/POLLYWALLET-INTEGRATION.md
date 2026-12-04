@@ -78,7 +78,26 @@ The Vite development server binds to `127.0.0.1:3000`, with a same-origin proxy 
 `127.0.0.1:4318` instead, for a build made for mainnet only; see [Mainnet sessions](#mainnet-sessions). Open the UI through
 `http://localhost:3000`: Chrome requires the `localhost` domain for WebAuthn registration
 and rejects the numeric IP as a relying-party domain.
-Open the backend's session launch URL. Its bearer credential is read once from the fragment,
+
+A browser resolves `localhost` to `[::1]` too and tries it first, so both page servers also hold
+`[::1]:3000`: a plugin registered first in `vite.config.ts`
+(`src/policy-builder/client/loopback-guard.mjs`) binds it before Vite listens, once per process (a
+restart keeps it), and hands each connection to the running server. The backend never prints its
+session launch URL. It writes it, mode `0600`, to `.ozpb-wallet-launch/<network>.url` in the
+operator's home directory (the directory `0700`; a directory or file that is a symbolic link,
+another user's, open to group or others, or under a directory another user can write is refused)
+and removes it when it stops cleanly. The page server prints that URL in its own terminal, once,
+and only while it holds both `127.0.0.1:3000` and `[::1]:3000` (on a host without an IPv6
+loopback, `127.0.0.1:3000` alone); a restarted backend's newer URL is printed when it appears.
+Start the backend and the page server in either order. A page server that refuses to start
+because another process holds `[::1]:3000` or `127.0.0.1:3000` names the address: open no URL from
+elsewhere, find that process (`lsof -nP -iTCP:3000 -sTCP:LISTEN`), stop it and start the page
+server again. On Linux, Vite may warn that port 3000 "is in use on a wildcard address"; that is the
+page server's own `[::1]` listener. A page-server restart or stop ends the session: close the tab
+and restart the backend. Processes of the operator's own OS user are trusted, as for the key files:
+they can read the launch file.
+
+Open the session URL the page server prints. Its bearer credential is read once from the fragment,
 removed from browser history, and held only in memory. A page reload requires a fresh launch
 URL; the credential is not stored in local storage or sent in a query string.
 
@@ -137,8 +156,8 @@ From the toolkit checkout:
 node wallet/server/main.mjs --config /absolute/path/operator.json
 ```
 
-In the applied Pollywallet checkout, run `pnpm dev`, then open the one-time session URL
-printed by the backend. The equivalent backend entrypoint in that checkout is
+In the applied Pollywallet checkout, run `pnpm dev`, then open the one-time session URL it
+prints; the backend prints none (see above). The equivalent backend entrypoint in that checkout is
 `node src/policy-builder/server/main.mjs --config /absolute/path/operator.json`.
 Startup reads `getNetwork` once and refuses, with the reason on standard error, an endpoint that
 serves another network than `network` or a protocol other than 30. It does not fund an account,
@@ -215,6 +234,9 @@ checkout:
 VITE_OZPB_NETWORK=mainnet pnpm build
 VITE_OZPB_NETWORK=mainnet pnpm exec vite preview
 ```
+
+`vite preview` prints the mainnet session URL as the development server prints the testnet one,
+from the launch file of the network its build recorded.
 
 The mainnet backend listens on `127.0.0.1:4318`, which only the preview server proxies to, and only
 for a build made for mainnet: every build writes the network it was made for into its client output

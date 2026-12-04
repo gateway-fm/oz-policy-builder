@@ -69,6 +69,18 @@ test('the mainnet backend is reachable only through the production preview serve
   assert.doesNotMatch(vite, /process\.env/, 'nothing in the configuration reads the environment at preview time');
 });
 
+test('both page servers hold [::1]:3000 through the guard, registered first and with nothing configurable', () => {
+  const vite = added('vite.config.ts');
+  assert.match(vite, /^import \{ loopbackGuard \} from '\.\/src\/policy-builder\/client\/loopback-guard\.mjs'$/m);
+  // The development and preview servers listen on 127.0.0.1:3000 exactly; the guard holds the IPv6 loopback beside it.
+  assert.match(vite, /\n {2}server: \{\n {4}host: '127\.0\.0\.1', port: 3000, strictPort: true,\n/);
+  assert.match(vite, /\n {2}preview: \{ host: '127\.0\.0\.1', port: 3000, strictPort: true \},\n/);
+  // Registered first and with no argument: neither the port nor the launch directory is set here (only the
+  // tests inject them, loopback-guard.test.mjs).
+  assert.match(PATCH, /\n {3}plugins: \[\n(?:\+ {4}\/\/.*\n)*\+ {4}loopbackGuard\(\),\n(?:\+ {4}\/\/.*\n)*\+ {4}buildNetworkMarker\(\),\n\+ {4}mainnetBackendProxy,\n {5}cloudflare\(\{\n/);
+  assert.equal(vite.split('loopbackGuard').length - 1, 2, 'imported once and registered once');
+});
+
 test('the build records the network it was made for, and preview reads only that record', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'wallet-build-marker-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

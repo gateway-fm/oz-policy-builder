@@ -366,7 +366,7 @@ another table's rows. Report a finding against the row ID it breaks.
 
 | ID | Threat | Mitigation | Covered by |
 | --- | --- | --- | --- |
-| WAL-S1 | Another local process or a web page drives the backend | Exact origin and host, and a session credential that is not in the URL | "wallet API requires exact origin, host and a non-URL session credential" (`session.test.mjs`); "foreign/missing Origin, rebinding Host, and incorrect credentials never execute an action" (`http.test.mjs`) |
+| WAL-S1 | Another local process or a web page drives the backend | Exact origin and host, and a session credential that is not in the URL. The backend never prints the launch URL that carries it; it leaves it in a private launch file, and the page server prints it only while it holds both `127.0.0.1:3000` and `[::1]:3000` and refuses to start while another process holds either | "wallet API requires exact origin, host and a non-URL session credential" (`session.test.mjs`); "foreign/missing Origin, rebinding Host, and incorrect credentials never execute an action" (`http.test.mjs`); "the backend command never prints its session URL: it leaves it in the private launch directory", "a launch directory or file another user could read, write or replace is refused by writer and reader" (`launch.test.mjs`); "a process that takes [::1] before the page server gets no session: the page server refuses and prints nothing" (`loopback-guard.test.mjs`); limit 15 |
 | WAL-S2 | An agent acts as the owner | Pairing grants a draft capability only; the wallet regenerates every proposal | "native pairing and draft delivery cross the actual HTTP boundary without wallet authority" (`agent-handoff-http.test.mjs`); `proposal-actions.test.mjs` |
 | WAL-T1 | The transaction changes between review and submission | Independent re-validation; submission requires the exact reviewed assembly | "submit refuses an envelope differing from the reviewed assembly", "assemble refuses a CLI assembly differing from the reviewed grant" (`install-actions.test.mjs`) |
 | WAL-T2 | A pending action is replayed or reused | Unguessable, session-bound, and consumed before any side effect | "pending actions are unguessable, immutable, bounded and session-bound", "action is consumed before side effects and cannot be reused after failure" (`session.test.mjs`) |
@@ -456,6 +456,14 @@ shipped grant shape, each with its deviations, are in the
     would loosen several recorded calls are refused by synthesis, which holds the decisions. A
     spec edited by hand and passed straight to `generate_code` or `ozpb generate`, which take no
     decisions, can carry any of them ([SCOPE.md](SCOPE.md#implementation-boundaries), item 8).
+15. **The browser end of a wallet session is the operator's own account.** Processes of the
+    operator's OS user are trusted: they can read the launch file, as they can read the key files
+    (limit 10). The page in the browser keeps its session credential until the tab closes and sends
+    it with every call to `localhost:3000`, so whatever holds that port after the page server stops
+    or restarts can receive it: close the tab and restart the backend then. The owner passkey's
+    relying party is `localhost` on every port, so any page on a `localhost` port can ask for an
+    assertion over a challenge it chose; the wallet checks the origin of every assertion it receives
+    ([integration guide](POLLYWALLET-INTEGRATION.md#mainnet-sessions)).
 
 ## Prior relevant findings
 

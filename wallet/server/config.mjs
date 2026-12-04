@@ -1,6 +1,7 @@
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, writeSync } from 'node:fs';
-import { dirname, isAbsolute, join, normalize } from 'node:path';
+import { isAbsolute, join, normalize } from 'node:path';
 import { Keypair, StrKey, hash } from '@stellar/stellar-sdk';
+import { checkParents } from './private-path.mjs';
 import { RawJson, parseJsonExact } from './raw-json.mjs';
 import { walletNetwork } from '../shared/networks.mjs';
 import { FeePayer, loadDelegateKey, loadFeePayerKey } from './fee-payer.mjs';
@@ -69,17 +70,6 @@ function mainnetRegistryTrust(rootsText, minimumVersion) {
   }
 }
 const integer = (value, max) => Number.isSafeInteger(value) && value >= 1 && value <= max;
-
-// Walk from root down. Once a directory is trusted, another OS user cannot replace
-// its owned child. A root-owned sticky directory protects an owned child on Unix.
-function checkParents(path) {
-  const parent = dirname(path);
-  if (parent === path) return;
-  checkParents(parent);
-  const stat = lstatSync(parent);
-  if (!stat.isDirectory() || ![0, process.getuid()].includes(stat.uid)) refused();
-  if ((stat.mode & 0o022) && !(stat.uid === 0 && (stat.mode & 0o1000))) refused();
-}
 
 function pathInfo(path) {
   if (typeof path !== 'string' || path.length > 4096 || !isAbsolute(path) || normalize(path) !== path

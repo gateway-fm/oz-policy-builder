@@ -241,10 +241,10 @@ index 9235735..d1074e8 100644
        </body>
      </html>
 diff --git a/vite.config.ts b/vite.config.ts
-index 6719599..49b5f41 100644
+index 6719599..468b5a5 100644
 --- a/vite.config.ts
 +++ b/vite.config.ts
-@@ -4,21 +4,54 @@ import viteReact from '@vitejs/plugin-react'
+@@ -4,21 +4,55 @@ import viteReact from '@vitejs/plugin-react'
  import tailwindcss from '@tailwindcss/vite'
  import { cloudflare } from '@cloudflare/vite-plugin'
  import { fileURLToPath, URL } from 'node:url'
@@ -252,6 +252,7 @@ index 6719599..49b5f41 100644
 +import { resolve } from 'node:path'
 +import type { Plugin } from 'vite'
 +import { buildNetworkMarker, builtNetwork } from './src/policy-builder/client/preview-gate.mjs'
++import { loopbackGuard } from './src/policy-builder/client/loopback-guard.mjs'
 +
 +/**
 + * `vite preview` serves a production build, and only it reaches the mainnet backend on 4318, for a
@@ -300,10 +301,13 @@ index 6719599..49b5f41 100644
        'buffer',
        '@stellar/stellar-sdk',
        '@stellar/stellar-sdk/rpc',
-@@ -44,9 +77,19 @@ export default defineConfig({
+@@ -44,9 +78,22 @@ export default defineConfig({
      },
    },
    plugins: [
++    // Holds [::1]:3000 as well before either page server listens, and prints the backend's session URL only
++    // while it holds both loopback addresses of localhost:3000 (loopback-guard.mjs).
++    loopbackGuard(),
 +    // Every build records the network it was made for; preview reaches the mainnet backend only for mainnet's.
 +    buildNetworkMarker(),
 +    mainnetBackendProxy,

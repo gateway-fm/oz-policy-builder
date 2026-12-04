@@ -337,7 +337,7 @@ fee table above is the estimate, not the rehearsal's figures.
    or name the [current testnet helper](ATOMIC-LIVE-HELPER.md#current-helper-deployment-account-073).
 
 3. **Start and check.** `node wallet/server/main.mjs --config /absolute/path/rehearsal/operator.json`,
-   then `pnpm dev` in the applied checkout and open the launch URL. The page shows **Testnet
+   then `pnpm dev` in the applied checkout and open the launch URL it prints. The page shows **Testnet
    readiness**, the panel mainnet shows: run **Check testnet readiness** and read the fee payer's
    balance, the caps, the pinned code and the diagnostic events.
 

@@ -12,8 +12,9 @@ network, mainnet included, neither offers nor pairs it, and the proposal comes i
 
 ## Use it
 
-1. Open the applied Pollywallet Policy Builder using the local wallet launcher's session URL.
-   Create or attach the recognized account. Keep that session URL private.
+1. Open the applied Pollywallet Policy Builder at the session URL its page server prints
+   ([Start the local backend](POLLYWALLET-INTEGRATION.md#start-the-local-backend)). Create or
+   attach the recognized account. Keep that session URL private.
 2. Select **Connect Claude**. The wallet creates its automation delegate if needed and shows
    a one-time pairing code. Paste only that code into Claude and ask it to connect the wallet.
 3. Describe the grant. Claude uses the returned public account, delegate and wallet limits

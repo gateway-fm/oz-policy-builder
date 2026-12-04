@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { syncParent } from './durability.mjs';
 import { loadWalletConfig, snapshotWalletPrograms } from './config.mjs';
 import { createWalletServer } from './http.mjs';
+import { launchDirectory, removeLaunchUrl, writeLaunchUrl } from './launch.mjs';
 import { WalletNetwork, earlierAuthorizationExpiry, journaledSpend } from './network.mjs';
 import { AgentHandoff } from './agent-handoff.mjs';
 import { DelegateCapabilities } from './native-execution.mjs';
@@ -103,12 +104,21 @@ export async function startWallet(configPath) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     if (process.argv.length !== 4 || process.argv[2] !== '--config') throw new Error();
-    const { server, launchUrl } = await startWallet(process.argv[3]);
-    process.stdout.write(`${launchUrl}\n`);
+    const { server, network, launchUrl } = await startWallet(process.argv[3]);
+    // The launch URL carries the browser bearer, so it is never printed here: the page server prints it
+    // while it holds both loopback addresses of localhost:3000 (launch.mjs, loopback-guard.mjs).
+    const directory = launchDirectory();
+    try { writeLaunchUrl(directory, network.name, launchUrl); } catch (error) {
+      server.close();
+      throw Object.assign(new Error('launch URL refused'), { startup: `The session URL cannot be left for the page server. ${error.message}` });
+    }
+    process.stderr.write(`The ${network.name} wallet backend is listening. Its session URL appears in the page server's terminal `
+      + `(${network.name === 'mainnet' ? 'vite preview of the mainnet build' : 'the Vite development server'}), not here.\n`);
     const stop = () => server.close();
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
     server.on('close', () => {
+      removeLaunchUrl(directory, network.name, launchUrl);
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);
     });
