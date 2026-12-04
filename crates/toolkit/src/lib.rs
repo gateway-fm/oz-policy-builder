@@ -24,6 +24,8 @@ use ozpb_registry::{Registry, RegistryCheckpoint, RegistryError, RootPolicy, Sig
 use ozpb_synthesizer::{synthesize, SynthesisInput, UserDecisions};
 use std::collections::BTreeMap;
 
+mod rpc_error;
+pub use rpc_error::{rpc_error_code, rpc_tool_err, RpcErrorText};
 mod verification;
 pub use verification::{reference_suite, reference_suite_cases, verify_with_build_config};
 mod publication;

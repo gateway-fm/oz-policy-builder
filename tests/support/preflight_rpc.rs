@@ -198,6 +198,14 @@ pub fn outcome_cases(envelope: &str) -> Vec<OutcomeCase> {
 /// Serve `getNetwork` and one `simulateTransaction` answered with `simulation`, returning
 /// both exact requests.
 pub fn spawn(simulation: Value) -> (String, JoinHandle<Vec<Value>>) {
+    spawn_reply("simulateTransaction", simulation)
+}
+
+/// Serve the ordinary network check followed by one method-specific result.
+pub fn spawn_reply(
+    expected_method: &'static str,
+    answer: Value,
+) -> (String, JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind local RPC fixture");
     listener
         .set_nonblocking(true)
@@ -230,7 +238,7 @@ pub fn spawn(simulation: Value) -> (String, JoinHandle<Vec<Value>>) {
             let method = request["method"].as_str().expect("RPC method");
             let result = match method {
                 "getNetwork" => json!({"passphrase": NETWORK, "protocolVersion": 28}),
-                "simulateTransaction" => simulation.clone(),
+                value if value == expected_method => answer.clone(),
                 other => panic!("unexpected RPC method: {other}"),
             };
             let response = json!({"jsonrpc": "2.0", "id": request["id"], "result": result});
