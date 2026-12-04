@@ -244,9 +244,10 @@ are not supplied by this shared-token configuration.
 
 ### Behind your own ingress instead of the proxy
 
-The API gives authenticated requests 30 seconds to finish supplying a body and admits up to eight
-body reads at once per process. Configure matching header and body timeouts at your ingress to also
-bound connections before they reach the API. Build concurrency is configured separately.
+The API closes a connection that has not sent a complete request head (the request line and
+headers) within 30 seconds of being ready for one, gives authenticated requests 30 seconds to
+finish supplying a body, and admits up to eight body reads at once per process. Configure matching
+header and body timeouts at your ingress to also bound connections before they reach the API. Build concurrency is configured separately.
 
 
 A platform that terminates TLS itself, such as a Kubernetes ingress, can reach the API directly

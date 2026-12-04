@@ -21,6 +21,11 @@ tokio = { workspace = true }
 serde_json = { workspace = true }
 anyhow = "1"
 axum = "0.8"
+# The hosted listener serves each connection itself to give hyper a timer: `axum::serve` sets
+# none, and without one hyper drops its own request-head deadline. Both are already in the tree
+# through axum, with these features.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 # The request-body bound and its typed refusal; already in the tree through axum.
 http-body-util = "0.1"
 tokio-util = "0.7"
