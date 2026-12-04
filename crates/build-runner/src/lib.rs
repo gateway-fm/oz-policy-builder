@@ -899,12 +899,7 @@ pub fn manifest_for(
     if wasm.is_empty() {
         return Err(BuildError::Input("builder produced empty Wasm".to_string()));
     }
-    if wasm.len() > MAX_WASM_BYTES {
-        return Err(BuildError::ResourceLimit(format!(
-            "Wasm is {} bytes; maximum is {MAX_WASM_BYTES}",
-            wasm.len()
-        )));
-    }
+    refuse_undeployable(wasm)?;
     let source_hash = source_hash(&request.generated.files)?;
     let lockfile = request
         .generated
@@ -955,6 +950,27 @@ pub fn manifest_for(
             build_image: None,
         },
     })
+}
+
+/// The largest contract code the network accepts: its setting `contractMaxSizeBytes`, 131,072
+/// bytes on mainnet at ledger 65,821,272. A policy compiles in the exact argument values its
+/// spec constrains, and validation admits enough of them for a policy twice this size, which
+/// would build and then never upload; a built policy over it is refused. Separate from
+/// [`MAX_WASM_BYTES`], the most a build may produce and this process will read.
+pub const CONTRACT_MAX_SIZE_BYTES: usize = 131_072;
+
+/// Refuse a built policy the network would not accept as contract code. Its message carries
+/// sizes only, so a hosted server can return it from a disposable worker's build as well.
+pub(crate) fn refuse_undeployable(wasm: &[u8]) -> Result<(), BuildError> {
+    if wasm.len() > CONTRACT_MAX_SIZE_BYTES {
+        return Err(BuildError::ResourceLimit(format!(
+            "the policy's Wasm is {} bytes, over the network's contract size limit of \
+             {CONTRACT_MAX_SIZE_BYTES} bytes (contractMaxSizeBytes), so it could never be \
+             uploaded; the exact argument values its spec constrains are compiled into it",
+            wasm.len()
+        )));
+    }
+    Ok(())
 }
 
 const MAX_FILES: usize = 16;
@@ -2774,6 +2790,33 @@ mod tests {
             pins: &pins,
         };
         manifest_for(&request, wasm, toolchain)
+    }
+
+    /// The network refuses contract code over `contractMaxSizeBytes`, 131,072 bytes on mainnet.
+    /// A spec's exact argument values are compiled into its policy, and validation admits enough
+    /// of them for a policy twice that size, which would build and then never upload. The built
+    /// size is what is refused, with the numbers; up to the limit nothing is.
+    #[test]
+    fn a_policy_larger_than_the_network_accepts_is_refused_with_its_size() {
+        let stub = ToolchainIdentity {
+            rustc_version: "stub".to_string(),
+            stellar_cli_version: "stub".to_string(),
+            builder: BUILDER_STUB.to_string(),
+        };
+        for size in [131_071, 131_072] {
+            let manifest = manifest_from(&vec![0; size], stub.clone())
+                .unwrap_or_else(|error| panic!("{size} bytes: {error}"));
+            assert_eq!(manifest.wasm_size, size as u64);
+        }
+        match manifest_from(&vec![0; 131_073], stub) {
+            Err(BuildError::ResourceLimit(message)) => assert!(
+                message.contains("131073 bytes")
+                    && message.contains("131072")
+                    && message.contains("contractMaxSizeBytes"),
+                "{message}"
+            ),
+            other => panic!("a 131073-byte policy was not refused for size: {other:?}"),
+        }
     }
 
     /// The control for every refusal below: a claim the artifact confirms is recorded.

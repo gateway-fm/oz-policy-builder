@@ -267,6 +267,13 @@ it may be a view of a directory others write to elsewhere; macOS access-control 
 (`chmod +a`) are not read. Against both, a `.cargo` (other than your cargo home) or a `Cargo.toml`
 already in the build directory or any parent is refused too.
 
+**A policy the network cannot take is refused.** The network accepts contract code up to its
+`contractMaxSizeBytes` setting, 131,072 bytes on mainnet. A policy compiles in the exact argument
+values its spec constrains, and validation admits up to 256 KiB of them per rule, which builds to
+more than twice that size. A built policy over the limit is refused with
+`E_BUILD_RESOURCE_LIMIT`, by a disposable worker's build as well, since it could never be uploaded.
+The walkthrough specs' policies build to about 23 KB.
+
 These are deliberately *not* request fields: a caller-chosen timeout is resource exhaustion
 and a caller-chosen builder path is arbitrary execution, so they stay operator configuration
 (the same reasoning as the RPC allowlist). There is likewise no flag for the
