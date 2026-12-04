@@ -353,9 +353,13 @@ the account check. If that code becomes unavailable before confirmation, the wal
 new upload preview and consent. An account creation whose verifier had been created reuses it once it reads
 back with the pinned code (the verifier holds no credential; the account's signer names it). A
 created contract is read back from a node at or past the ledger that included its creation, asked
-again a few times while the node lags. One that still does not read back is kept for the session:
-confirming the account creation or the deployment again reads that contract back instead of
-creating another. The sample transfer is
+again a few times while the node lags. A verifier or policy that still does not read back is kept
+for the session: confirming the account creation or the deployment again reads that contract back
+instead of creating another, and the code the deployment uploaded is looked up only from a node at
+or past that upload, so a lagging node cannot have it uploaded again. An account that does not read
+back leaves account creation spent for the session, since another try could name another passkey
+and create a second account: inspect the journal's confirmed `deploy-account` entry before
+creating one in a new session. The sample transfer is
 attempted once per session, whatever the cause. The key is held only in the backend's memory; it is not printed, logged, returned to the browser or written to the journal.
 It is only the source and fee payer of the backend's transactions, never a signer on an account:
 before it signs an envelope the backend refuses one whose authorization entries name it, carry

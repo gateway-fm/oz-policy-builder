@@ -492,6 +492,28 @@ test('policy upload reads the stored Wasm hash from the receipt as the RPC decod
   await assert.rejects(() => network.upload(wasm, wasmHash), /refused/);
 });
 
+test('a node behind this session\'s own upload cannot report that code absent', async (t) => {
+  const wasm = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]);
+  const wasmHash = Buffer.from(hash(wasm)).toString('hex');
+  const stored = xdr.LedgerEntryData.contractCode(new xdr.ContractCodeEntry({ ext: xdr.ContractCodeEntryExt.v0(),
+    hash: Buffer.from(wasmHash, 'hex'), code: wasm }));
+  let node = 100;
+  const { network } = networkFixture(t, (stub) => {
+    // A node that has not reached the upload's ledger holds no entry for its code yet.
+    stub.getLedgerEntries = async (requested) => ({ latestLedger: node, entries: node < 100 ? [] : [{
+      key: xdr.LedgerKey.fromXDR(requested.toXDR()), val: stored, lastModifiedLedgerSeq: 100, liveUntilLedgerSeq: 200 }] });
+  });
+  let uploads = 0;
+  network.submitOperation = async () => { uploads++; return { hash: 'a'.repeat(64), ledger: 100, trust: 'rpc_reported',
+    returnValue: xdr.ScVal.fromXDR(xdr.ScVal.scvBytes(Buffer.from(wasmHash, 'hex')).toXDR()) }; };
+  await network.upload(wasm, wasmHash);
+  node = 99;
+  await assert.rejects(() => network.codePresent(wasmHash), /refused/);
+  node = 100;
+  assert.deepEqual(await network.codePresent(wasmHash), { present: true, ledger: 100 });
+  assert.equal(uploads, 1);
+});
+
 // The CLI's unsigned installation has ledger bounds and no time bounds. The SDK's builder refuses to
 // build such a transaction, so its enforce-mode assembly must not go through the builder.
 function cliShaped(payer, sequence = '7') {

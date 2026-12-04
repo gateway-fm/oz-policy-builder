@@ -166,7 +166,7 @@ test('a deployment whose creation was confirmed but has not read back can be con
   assert.deepEqual(f.calls.filter((call) => ['upload', 'deploy-policy', 'unread deploy-policy'].includes(call)),
     ['upload', 'unread deploy-policy', 'deploy-policy']);
 });
-test('an account creation whose verifier or account was confirmed but has not read back can be confirmed again', async () => {
+test('an account creation whose verifier was confirmed but has not read back can be confirmed again; one whose account was stays spent', async () => {
   for (const stage of ['deploy-verifier', 'deploy-account']) {
     const { actions, network, calls, f } = setup();
     const create = network.create;
@@ -176,14 +176,21 @@ test('an account creation whose verifier or account was confirmed but has not re
       reported = true; calls.push(`unread ${stage}`); network.spentStroops = '1000';
       throw Object.assign(new Error('wallet network operation refused'), { confirmedUnread: true });
     };
+    const creations = () => calls.filter((call) => typeof call === 'string' && call.includes('deploy-'));
     const preview = await actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey });
     await assert.rejects(() => actions['confirm-account']({ id: preview.action.id }), undefined, stage);
+    if (stage === 'deploy-account') {
+      // The account's creation names the verifier and the credential, and another try could name others:
+      // a second account would be created and paid for, so none is offered.
+      await assert.rejects(() => actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey }), /refused/, stage);
+      assert.deepEqual(creations(), ['deploy-verifier', 'unread deploy-account'], stage);
+      continue;
+    }
     const retry = await actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey });
     const result = await actions['confirm-account']({ id: retry.action.id });
     assert.deepEqual(result.wallet, f.wallet, stage);
-    // The kept creation is asked for again, and a verifier that read back is reused.
-    assert.deepEqual(calls.filter((call) => typeof call === 'string' && call.includes('deploy-')), stage === 'deploy-verifier'
-      ? ['unread deploy-verifier', 'deploy-verifier', 'deploy-account'] : ['deploy-verifier', 'unread deploy-account', 'deploy-account'], stage);
+    // The kept verifier is asked for again, then the account is created.
+    assert.deepEqual(creations(), ['unread deploy-verifier', 'deploy-verifier', 'deploy-account'], stage);
   }
 });
 test('a deployment whose creation may have left, or that failed after it, stays spent', async () => {

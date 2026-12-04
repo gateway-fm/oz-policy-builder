@@ -315,6 +315,8 @@ export class WalletNetwork {
   #funded = false; #removalPayer = false; #ambiguous = false; #serial = 0; #installed = 0; #delegatesFunded = new Set();
   // Creations confirmed and paid for whose instance has not read back yet, by stage, code and constructor arguments.
   #unread = new Map();
+  // The ledger that included this session's upload of each code hash.
+  #uploaded = new Map();
   /**
    * `feePayer` and `fees` are the session's funding model: a disposable key and testnet's ceilings
    * (testnet only), or the operator's own key and its configured caps, a session cap included
@@ -913,7 +915,11 @@ export class WalletNetwork {
   }
   /** The fee payer's own account (`classicAccount`). */
   payerAccount() { return this.classicAccount(this.payerAddress); }
-  /** Whether code with this hash is stored on the network now, read without refusing its absence. */
+  /**
+   * Whether code with this hash is stored on the network now, read without refusing its absence. A node
+   * behind the ledger that included this session's own upload of the code is refused: it does not know
+   * the upload yet, and its answer would have the code uploaded and paid for again.
+   */
   async codePresent(wasmHash) {
     try {
       if (!/^[0-9a-f]{64}$/.test(wasmHash)) refuse();
@@ -921,6 +927,7 @@ export class WalletNetwork {
       const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(wasmHash, 'hex') }));
       const response = await this.#server.getLedgerEntries(key);
       const observed = ledger(response.latestLedger);
+      if (observed < (this.#uploaded.get(wasmHash) ?? 0)) refuse();
       if (!response.entries?.length) return { present: false, ledger: observed };
       const [entry] = response.entries;
       if (response.entries.length !== 1 || !same(entry.key, key) || entry.val.type !== 'contractCode'
@@ -1155,6 +1162,7 @@ export class WalletNetwork {
     const receipt = await this.submitOperation(Operation.uploadContractWasm({ wasm }), 'upload-policy');
     // Decoded XDR wraps Bytes: the stored hash is its `value`.
     if (receipt.returnValue.type !== 'scvBytes' || Buffer.from(receipt.returnValue.bytes.value).toString('hex') !== wasmHash) refuse();
+    this.#uploaded.set(wasmHash, Math.max(ledger(receipt.ledger), this.#uploaded.get(wasmHash) ?? 0));
     await this.requireCode(wasmHash);
     return receipt;
   }
