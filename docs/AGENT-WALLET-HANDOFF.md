@@ -76,7 +76,9 @@ nothing about a proposal, the pending draft or whether the wallet is busy. `/age
 gives every refused pairing code the same `pairing_refused`, whether no pairing exists, it
 expired or the code is wrong, and checks the code without using it up before saying `busy`, so
 only the holder of a valid code learns that the browser holds the wallet. The `capacity` answer
-reflects only how many native requests are in flight. Any reply from the user after a refusal
+reflects only how many native requests of the same kind are in flight: pairing attempts
+(`/agent/connect`) and proposal deliveries (`/agent/proposal`) are counted apart, so pairing
+attempts cannot take a paired agent's delivery capacity. Any reply from the user after a refusal
 needs the complete card again and a new confirmation before the next send; the transcript
 checker flags a send whose bytes differ from an earlier send under the same confirmation that
 may have staged a draft: one that succeeded, got no answer, or failed with any code other than
