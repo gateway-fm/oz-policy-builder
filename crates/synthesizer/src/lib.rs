@@ -2068,68 +2068,76 @@ mod tests {
 
     #[test]
     fn a_reviewed_adapter_bound_to_the_observed_code_hash_derives_widenings() {
-        use adapters::{Adapter, ArgRole, FnRoles};
+        use ozpb_recorder_core::{ArgSummary, AuthorizedCall, ObservedExecutable};
 
-        let target = format!("{}", stellar_strkey::Contract([2u8; 32]));
-        let code_hash = sha256(b"reviewed-token-wasm");
-
-        let mut input = input();
-        // The recorder observed the target's on-chain code hash — the adapter binds to it.
-        input.bundles[0].contract_executables.insert(
-            target.clone(),
-            ExecutableObservation {
-                executable: ObservedExecutable::Wasm { code_hash },
-                observed_ledger: LedgerSeq(4_200_100),
-                last_modified_ledger: None,
-                live_until_ledger: None,
+        // The router's swap, recorded against the code the reviewed adapter is bound to. No user
+        // widening: the adapter, one this build implements, is the only widening source.
+        let mut input = crate::fixtures::golden_input();
+        let target = crate::fixtures::golden_token_strkey();
+        let code_hash = sha256(b"reviewed-router-wasm");
+        input.bundles[0]
+            .contract_executables
+            .get_mut(&target)
+            .unwrap()
+            .executable = ObservedExecutable::Wasm { code_hash };
+        input.adapters = vec![adapters::soroswap_router_adapter(code_hash)];
+        input.spending_limit_capability = None;
+        let mut d = crate::fixtures::golden_decisions();
+        d.spending_limit = None;
+        d.widenings = vec![];
+        let path = stellar_xdr::ScVal::Vec(Some(
+            vec![stellar_xdr::ScVal::Address(
+                stellar_xdr::ScAddress::Contract(stellar_xdr::ContractId(stellar_xdr::Hash(
+                    [2; 32],
+                ))),
+            )]
+            .try_into()
+            .unwrap(),
+        ));
+        let AuthorizedCall::Contract { fn_name, args, .. } =
+            &mut input.bundles[0].authorizations[0].root.call
+        else {
+            unreachable!()
+        };
+        *fn_name = "swap_exact_tokens_for_tokens".into();
+        *args = vec![
+            ArgSummary::I128(1000),
+            ArgSummary::I128(950),
+            ArgSummary::Other {
+                xdr_base64: path.to_xdr_base64(stellar_xdr::Limits::none()).unwrap(),
             },
-        );
-        // `amount` (arg 2) is a MaxInput → the reviewed adapter caps it from above; from/to
-        // keep their exact roles. This is a non-user widening path: provenance is adapter-derived.
-        let mut functions = std::collections::BTreeMap::new();
-        functions.insert(
-            "transfer".to_string(),
-            FnRoles {
-                fn_name: "transfer".to_string(),
-                arg_types: vec![
-                    ozpb_domain::target_adapters::ArgumentType::Address,
-                    ozpb_domain::target_adapters::ArgumentType::Address,
-                    ozpb_domain::target_adapters::ArgumentType::I128,
-                ],
-                arg_roles: vec![ArgRole::ExactOnly, ArgRole::ExactOnly, ArgRole::MaxInput],
-            },
-        );
-        input.adapters = vec![Adapter {
-            name: "reviewed-token@1".to_string(),
-            target_code_hash: code_hash,
-            functions,
-        }];
-
-        let mut d = decisions();
-        d.widenings = vec![]; // no user widening — the adapter is the only widening source
+            ArgSummary::Address(crate::fixtures::golden_account_strkey()),
+            ArgSummary::U64(2000),
+        ];
         let out = synthesize(&input, &d).unwrap();
         let rule = &out.spec.rules[0];
         let call = &rule.allowed_calls[0];
 
-        // arg 2 is adapter-derived: LeI128 capped at the observed amount, code-hash-bound.
+        // The input amount (a maximum-input role) is capped at the recorded value, code-hash-bound.
         assert_eq!(
-            call.args[2].constraint,
+            call.args[0].constraint,
             Constraint::LeI128 {
-                max: "500000000".to_string()
+                max: "1000".to_string()
             }
         );
         assert!(
             matches!(
-                &call.args[2].provenance,
+                &call.args[0].provenance,
                 Provenance::AdapterDerived { adapter, code_hash: h }
-                    if adapter == "reviewed-token@1" && *h == code_hash
+                    if adapter == "soroswap-router@2" && *h == code_hash
             ),
-            "arg 2 must carry AdapterDerived provenance, got {:?}",
-            call.args[2].provenance
+            "arg 0 must carry AdapterDerived provenance, got {:?}",
+            call.args[0].provenance
         );
-        // ExactOnly-role args stay exact.
-        assert_eq!(call.args[0].provenance, Provenance::ObservedExact);
-        assert_eq!(call.args[1].provenance, Provenance::ObservedExact);
+        // Every other role keeps its argument exact; version 2 keeps the deadline exact too.
+        for arg in &call.args[1..] {
+            assert_eq!(
+                arg.provenance,
+                Provenance::ObservedExact,
+                "arg {}",
+                arg.index
+            );
+        }
 
         // A code-hash-bound adapter claim escalates the drift policy to refuse-on-drift (§6.1).
         let target_hash = rule.context.target_code_hash.as_ref().unwrap();
@@ -2137,36 +2145,29 @@ mod tests {
         assert_eq!(target_hash.on_drift, DriftResponse::Refuse);
 
         // The adapter's cap sets no floor either. No user acknowledges it, so the rationale says
-        // it, with what refuses a negative amount: here the composed spending limit, which reads
-        // this transfer amount; without it, only the target.
-        let open_floor = |refusal: &str| {
-            format!(
-                "{target}/transfer arg 2: NO FLOOR — adapter 'reviewed-token@1' caps this \
-                 argument at 500000000 from its reviewed maximum-input role and sets no floor, so \
-                 every smaller value passes, negative amounts included; {refusal}"
-            )
-        };
-        assert!(
-            out.rationale.contains(&open_floor(
-                "the generated scope policy has no non-negativity check; the composed spending \
-                 limit refuses a negative amount"
-            )),
-            "{:#?}",
-            out.rationale
+        // it, with what refuses a negative amount: with no spending limit composed, the target.
+        let open_floor = format!(
+            "{target}/swap_exact_tokens_for_tokens arg 0: NO FLOOR — adapter 'soroswap-router@2' \
+             caps this argument at 1000 from its reviewed maximum-input role and sets no floor, \
+             so every smaller value passes, negative amounts included; the generated scope \
+             policy has no non-negativity check, so only the target contract can refuse a \
+             negative amount the cap admits"
         );
-        d.spending_limit = None;
-        let uncomposed = synthesize(&input, &d).unwrap();
-        assert!(
-            uncomposed.rationale.contains(&open_floor(
-                "the generated scope policy has no non-negativity check, so only the target \
-                 contract can refuse a negative amount the cap admits"
-            )),
-            "{:#?}",
-            uncomposed.rationale
-        );
+        assert!(out.rationale.contains(&open_floor), "{:#?}", out.rationale);
 
         // The adapter-derived spec still validates.
         assert!(out.spec.validate().is_ok());
+
+        // The same roles under a name this build does not implement vouch for nothing: the cap
+        // they derive is refused when the synthesized spec is validated.
+        let mut unimplemented = input.clone();
+        unimplemented.adapters[0].name = "reviewed-router@1".to_string();
+        let errors = synthesize(&unimplemented, &d).unwrap_err();
+        assert!(
+            errors.iter().any(|error| matches!(error,
+                SynthError::InvalidDecision(message) if message.contains("E_SPEC_ADAPTER_BINDING"))),
+            "{errors:?}"
+        );
     }
 
     #[test]

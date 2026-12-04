@@ -1193,6 +1193,14 @@ impl PolicySpec {
                                     }
                                 }
                             }
+                            // The claim must also be one an adapter this build implements
+                            // makes: on a call it recognizes, at the call's exact arity, the
+                            // constraint its role for this argument yields. A label alone
+                            // would carry any constraint past the demands above, `any_value`
+                            // past the high-blast-radius one included.
+                            if let Some(reason) = adapter_derivation_error(adapter, call, arg) {
+                                adapter_binding(reason);
+                            }
                         }
                     }
                 }
@@ -1376,6 +1384,39 @@ fn template_family_is_valid(value: &str) -> bool {
 /// Bound a free-text field, reporting whether it passed. The boolean lets a caller that
 /// also inspects the *value* run its check only on text already known to be bounded — an
 /// unbounded value must never reach an error that clones it into a message.
+/// Why `arg` is not what the adapter named `adapter` derives for `call`, if it is not. An
+/// implemented adapter derives a cap from a maximum-input role and leaves a caller-chosen
+/// argument to any value; it derives nothing for an argument that must stay exact, and nothing
+/// at all for a call it does not recognize at exactly the arity it declares.
+fn adapter_derivation_error(
+    adapter: &str,
+    call: &AllowedCall,
+    arg: &ArgConstraint,
+) -> Option<&'static str> {
+    use ozpb_domain::target_adapters::{implemented, ArgumentRole};
+    let Some(semantics) = implemented(adapter) else {
+        return Some("adapter provenance names an adapter this build does not implement");
+    };
+    let Some(function) = semantics
+        .functions
+        .get(&call.fn_name)
+        .filter(|function| function.arg_roles.len() == call.args.len())
+    else {
+        return Some(
+            "the adapter does not declare this call: no function of that name at this arity",
+        );
+    };
+    let derived = match function.arg_roles.get(arg.index as usize) {
+        Some(ArgumentRole::MaxInput) => matches!(arg.constraint, Constraint::LeI128 { .. }),
+        Some(ArgumentRole::CallerChosen) => matches!(arg.constraint, Constraint::AnyValue),
+        Some(ArgumentRole::MinOutput | ArgumentRole::ExactOnly) | None => false,
+    };
+    (!derived).then_some(
+        "the constraint is not what the adapter's role for this argument yields: a cap for a \
+         maximum input, any value for a caller-chosen argument, and no widening otherwise",
+    )
+}
+
 fn validate_text(value: &str, max: usize, field: &str, errors: &mut Vec<SpecError>) -> bool {
     let reason = if value.is_empty() {
         Some("must not be empty".to_string())
@@ -2087,20 +2128,95 @@ mod tests {
                 if reason.contains("exact ScVal XDR totals"))));
     }
 
-    /// The shape the synthesizer emits for an adapter-derived widening: the rule pins the
-    /// target's code hash as adapter-required/refuse-on-drift, and the provenance carries
-    /// that same hash.
+    /// The shape the synthesizer emits for an adapter-derived widening: a call the adapter
+    /// recognizes — the router's swap, five arguments — with the cap its maximum-input role
+    /// yields on the input amount; the rule pins the target's code hash as
+    /// adapter-required/refuse-on-drift, and the provenance carries that same hash. Argument 4,
+    /// the deadline, is the caller-chosen one under `soroswap-router@1`; here it stays exact.
     fn adapter_derived_spec() -> PolicySpec {
         let mut spec = subscription_spec();
+        // The reviewed spending limit is a transfer's; a swap carries the generated policy only.
+        spec.rules[0]
+            .policies
+            .retain(|policy| matches!(policy, PolicyRef::Generated { .. }));
         let target = spec.rules[0].context.target_code_hash.as_mut().unwrap();
         target.role = TargetHashRole::AdapterRequired;
         target.on_drift = DriftResponse::Refuse;
         let code_hash = target.hash;
-        spec.rules[0].allowed_calls[0].args[2].constraint = Constraint::LeI128 {
-            max: "500000000".to_string(),
+        let path = ScVal::Vec(Some(
+            vec![
+                ScVal::Address(fixtures::TOKEN.parse().unwrap()),
+                ScVal::Address(fixtures::ACCOUNT.parse().unwrap()),
+            ]
+            .try_into()
+            .unwrap(),
+        ));
+        let exact = |index, constraint| ArgConstraint {
+            index,
+            constraint,
+            provenance: Provenance::ObservedExact,
         };
-        spec.rules[0].allowed_calls[0].args[2].provenance = Provenance::AdapterDerived {
-            adapter: "soroswap-router@1".to_string(),
+        let call = &mut spec.rules[0].allowed_calls[0];
+        call.fn_name = "swap_exact_tokens_for_tokens".to_string();
+        call.args = vec![
+            ArgConstraint {
+                index: 0,
+                constraint: Constraint::LeI128 {
+                    max: "500000000".to_string(),
+                },
+                provenance: Provenance::AdapterDerived {
+                    adapter: "soroswap-router@1".to_string(),
+                    code_hash,
+                },
+            },
+            exact(
+                1,
+                Constraint::EqI128 {
+                    value: "1".to_string(),
+                },
+            ),
+            exact(
+                2,
+                Constraint::EqScval {
+                    xdr_base64: path.to_xdr_base64(Limits::none()).unwrap(),
+                },
+            ),
+            exact(
+                3,
+                Constraint::EqAddress {
+                    value: AddressRef::self_account(),
+                },
+            ),
+            exact(
+                4,
+                Constraint::EqScval {
+                    xdr_base64: ScVal::U64(1_800_000_000)
+                        .to_xdr_base64(Limits::none())
+                        .unwrap(),
+                },
+            ),
+        ];
+        spec
+    }
+
+    /// [`adapter_derived_spec`] with argument `index` claimed for `adapter` as `constraint`.
+    fn adapter_claim(adapter: &str, index: usize, constraint: Constraint) -> PolicySpec {
+        let mut spec = adapter_derived_spec();
+        let code_hash = spec.rules[0]
+            .context
+            .target_code_hash
+            .as_ref()
+            .unwrap()
+            .hash;
+        for arg in &mut spec.rules[0].allowed_calls[0].args {
+            if let Provenance::AdapterDerived { adapter: name, .. } = &mut arg.provenance {
+                *name = adapter.to_string();
+            }
+        }
+        let arg = &mut spec.rules[0].allowed_calls[0].args[index];
+        arg.constraint = constraint;
+        arg.provenance = Provenance::AdapterDerived {
+            adapter: adapter.to_string(),
             code_hash,
         };
         spec
@@ -2175,7 +2291,7 @@ mod tests {
         let mut no_target = adapter_derived_spec();
         no_target.rules[0].context.target_code_hash = None;
         let mut wrong_hash = adapter_derived_spec();
-        wrong_hash.rules[0].allowed_calls[0].args[2].provenance = Provenance::AdapterDerived {
+        wrong_hash.rules[0].allowed_calls[0].args[0].provenance = Provenance::AdapterDerived {
             adapter: "soroswap-router@1".to_string(),
             code_hash: ozpb_domain::sha256(b"unrelated contract code"),
         };
@@ -2244,11 +2360,120 @@ mod tests {
             .is_ok());
 
         // The only non-user path to AnyValue: an adapter derivation bound to the target's
-        // code hash (the W3 caller-chosen deadline).
-        let mut adapter = adapter_derived_spec();
-        adapter.rules[0].policies.remove(0);
-        adapter.rules[0].allowed_calls[0].args[2].constraint = Constraint::AnyValue;
+        // code hash, at an argument the adapter's role leaves to the caller (the W3 deadline).
+        let adapter = adapter_claim("soroswap-router@1", 4, Constraint::AnyValue);
         assert!(adapter.validate().is_ok());
+    }
+
+    /// An adapter claim stands for what an adapter this build implements derives, not for a
+    /// label anyone can write: the adapter must resolve, recognize the call at its exact
+    /// arity, and yield this constraint for the argument's role — a cap for a maximum input,
+    /// any value for a caller-chosen one, nothing for an argument that stays exact. Otherwise
+    /// an adapter tag would carry `any_value` past the high-blast-radius demand.
+    #[test]
+    fn an_adapter_claim_must_be_what_an_implemented_adapter_derives() {
+        let cap = || Constraint::LeI128 {
+            max: "500000000".to_string(),
+        };
+        // Controls: each version's derivations validate.
+        for (adapter, index, constraint) in [
+            ("soroswap-router@1", 0, cap()),
+            ("soroswap-router@1", 4, Constraint::AnyValue),
+            ("soroswap-router@2", 0, cap()),
+        ] {
+            let result = adapter_claim(adapter, index, constraint.clone()).validate();
+            assert!(
+                result.is_ok(),
+                "{adapter} arg {index} {constraint:?}: {:?}",
+                result.err()
+            );
+        }
+
+        let refused = |spec: PolicySpec, case: &str| {
+            let errors = spec.validate().unwrap_err();
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| matches!(error, SpecError::AdapterBinding { rule: 0, .. })),
+                "{case}: {errors:?}"
+            );
+        };
+        refused(
+            adapter_claim("forged-router@1", 0, cap()),
+            "an unknown adapter",
+        );
+        refused(
+            adapter_claim("soroswap-router", 0, cap()),
+            "an adapter named without its version",
+        );
+        // Every role at the argument it governs, with a constraint it does not yield.
+        refused(
+            adapter_claim("soroswap-router@1", 0, Constraint::AnyValue),
+            "any value for a maximum input",
+        );
+        refused(
+            adapter_claim(
+                "soroswap-router@1",
+                0,
+                Constraint::EqI128 {
+                    value: "500000000".to_string(),
+                },
+            ),
+            "an exact value for a maximum input",
+        );
+        refused(
+            adapter_claim(
+                "soroswap-router@1",
+                1,
+                Constraint::GeI128 {
+                    min: "1".to_string(),
+                },
+            ),
+            "a floor for a minimum output",
+        );
+        refused(
+            adapter_claim("soroswap-router@1", 3, Constraint::AnyValue),
+            "any value for an exact recipient",
+        );
+        refused(
+            adapter_claim("soroswap-router@1", 4, cap()),
+            "a cap for a caller-chosen deadline",
+        );
+        refused(
+            adapter_claim("soroswap-router@2", 4, Constraint::AnyValue),
+            "any value for the deadline version 2 keeps exact",
+        );
+        // The call must be one the adapter recognizes, at exactly its arity.
+        let mut renamed = adapter_derived_spec();
+        renamed.rules[0].allowed_calls[0].fn_name = "swap_tokens_for_exact_tokens".to_string();
+        refused(renamed, "a function the adapter does not declare");
+        let mut shorter = adapter_derived_spec();
+        shorter.rules[0].allowed_calls[0].args.pop();
+        refused(shorter, "one argument fewer than the adapter's signature");
+        let mut longer = adapter_derived_spec();
+        longer.rules[0].allowed_calls[0].args.push(ArgConstraint {
+            index: 5,
+            constraint: Constraint::EqI128 {
+                value: "0".to_string(),
+            },
+            provenance: Provenance::ObservedExact,
+        });
+        refused(longer, "one argument more than the adapter's signature");
+
+        // The forged shape: a token transfer's amount left to any value under a router tag.
+        // Without the tag, the same spec needs a high-blast-radius decision.
+        let mut forged = subscription_spec();
+        forged.rules[0].policies.remove(0);
+        let target = forged.rules[0].context.target_code_hash.as_mut().unwrap();
+        target.role = TargetHashRole::AdapterRequired;
+        target.on_drift = DriftResponse::Refuse;
+        let code_hash = target.hash;
+        forged.rules[0].allowed_calls[0].args[2].constraint = Constraint::AnyValue;
+        forged.rules[0].allowed_calls[0].args[2].provenance = Provenance::AdapterDerived {
+            adapter: "soroswap-router@1".to_string(),
+            code_hash,
+        };
+        refused(forged, "a router tag on a transfer");
     }
 
     /// A numeric bound at both of the type's limits renders only the `i128` type check: it
@@ -2323,8 +2548,7 @@ mod tests {
         }
         // An adapter derivation carries no rating; a cap at the observed i128::MAX is still its
         // target-bound claim, as an adapter's any_value is.
-        let mut adapter = adapter_derived_spec();
-        adapter.rules[0].allowed_calls[0].args[2].constraint = Constraint::LeI128 { max };
+        let adapter = adapter_claim("soroswap-router@1", 0, Constraint::LeI128 { max });
         assert!(adapter.validate().is_ok());
     }
 
