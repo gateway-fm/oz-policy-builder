@@ -7,6 +7,20 @@
 mod common;
 use common::*;
 
+/// A client learns which server answered from `serverInfo`, so it must name this server and its
+/// version, not the protocol library the server is built on.
+#[test]
+fn initialize_names_this_server_and_its_version() {
+    let resp = run_session(&[initialize(), initialized()]);
+    let info = &by_id(&resp, 1)["result"]["serverInfo"];
+    assert_eq!(info["name"], "ozpb-mcp-server", "serverInfo: {info}");
+    assert_eq!(
+        info["version"],
+        env!("CARGO_PKG_VERSION"),
+        "serverInfo: {info}"
+    );
+}
+
 #[test]
 fn initialize_and_list_tools() {
     let resp = run_session(&[

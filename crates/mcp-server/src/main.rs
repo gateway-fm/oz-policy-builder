@@ -9,7 +9,9 @@
 
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
-use rmcp::model::{CallToolResponse, CallToolResult, ServerCapabilities, ServerConfig};
+use rmcp::model::{
+    CallToolResponse, CallToolResult, Implementation, ServerCapabilities, ServerConfig,
+};
 use rmcp::{tool, tool_handler, tool_router, ServerHandler, ServiceExt};
 
 use ozpb_api_types::{
@@ -571,8 +573,15 @@ impl ServerHandler for PolicyBuilderServer {
     }
 
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "OZ Accounts Policy Builder. Record a Stellar transaction, synthesize a \
+        // The library's default identity is its own crate name and version, which would tell a
+        // client it is talking to the protocol library rather than to this server.
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                env!("CARGO_PKG_NAME"),
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions(
+                "OZ Accounts Policy Builder. Record a Stellar transaction, synthesize a \
              minimum-permission OpenZeppelin smart-account policy, evaluate it, run the layer-1 \
              reference suite, generate reviewable Rust, verify generated artifacts offline, and \
              optionally simulate one exact envelope with preflight_transaction. Once the \
@@ -594,7 +603,7 @@ impl ServerHandler for PolicyBuilderServer {
              Signed authorization entries given to preflight_transaction stay live \
              authorizations until they expire. Widening a grant beyond exactly what was \
              observed requires explicit user decisions.",
-        )
+            )
     }
 }
 
