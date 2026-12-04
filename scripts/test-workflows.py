@@ -194,6 +194,8 @@ SUPPLY_CHAIN = "supply-chain"
 INSTALL_DENY = "cargo install cargo-deny --locked --version 0.20.2"
 # (workflow, the job that verifies the release before anything is built)
 RELEASES = (("publish-image.yml", "verify-release"), ("release-binaries.yml", "verify-revision"))
+# `gh` itself, or one of this tree's scripts that calls it.
+GH_CALLERS = r"(?:^|[\s;&|(])gh\s|scripts/require-release-checks\.sh|scripts/release-oci\.sh promote"
 
 
 def fails_with_a_workflow_level_token(test_class, *checks):
@@ -233,7 +235,7 @@ class ReleaseVerification(unittest.TestCase):
                                      "a job-level token reaches every step of the job")
                     for step in job.get("steps", []):
                         if github_token(step.get("env")):
-                            self.assertRegex(step.get("run", ""), r"(?:^|[\s;&|(])gh\s|scripts/require-release-checks\.sh",
+                            self.assertRegex(step.get("run", ""), GH_CALLERS,
                                              f"step {step.get('name')!r} holds a token it does not use")
 
     def test_no_job_that_holds_a_github_token_compiles_anything(self):
@@ -315,6 +317,57 @@ class ReleaseVerification(unittest.TestCase):
             "test_a_github_token_is_set_only_on_the_steps_that_call_gh",
             "test_no_job_that_holds_a_github_token_compiles_anything",
             "test_the_supply_chain_check_has_a_job_of_its_own_with_no_token"), [])
+
+
+class ImagePublication(unittest.TestCase):
+    """The images published are the ones this attempt pushed, indexed and attested.
+
+    A tag on Docker Hub can be created or moved by anyone with push access, so no step reads one
+    to decide what to publish: digests come from this attempt's own pushes and travel to `publish`
+    under names that carry the attempt, and the release tag moves only to an attested index.
+    """
+
+    def setUp(self):
+        self.jobs = load(WORKFLOWS / "publish-image.yml")["jobs"]
+
+    def running(self, job, text):
+        return [step for step in self.jobs[job]["steps"] if text in step.get("run", "")]
+
+    def using(self, job, action):
+        return [step for step in self.jobs[job]["steps"] if step.get("uses", "").startswith(f"actions/{action}@")]
+
+    def test_no_step_adopts_an_image_already_under_a_tag(self):
+        commands = {command for job in self.jobs.values() for step in job.get("steps", [])
+                    for command in re.findall(r"scripts/release-oci\.sh (\S+)", step.get("run", ""))}
+        self.assertEqual(commands, {"stage", "index", "promote"})
+
+    def test_tags_and_hand_offs_belong_to_this_attempt(self):
+        for job, command in (("build", "stage"), ("publish", "index")):
+            with self.subTest(job=job):
+                [step] = self.running(job, f"scripts/release-oci.sh {command}")
+                self.assertIn("-run-$GITHUB_RUN_ID-attempt-$GITHUB_RUN_ATTEMPT", step["run"])
+        uploads, downloads = self.using("build", "upload-artifact"), self.using("publish", "download-artifact")
+        self.assertEqual((len(uploads), len(downloads)), (1, 2))
+        for step in uploads + downloads:
+            self.assertTrue(step["with"]["name"].endswith("-attempt-${{ github.run_attempt }}"), step["with"])
+
+    def test_the_release_tag_moves_only_to_an_attested_index(self):
+        steps = self.jobs["publish"]["steps"]
+        [index] = self.running("publish", "scripts/release-oci.sh index")
+        [promote] = self.running("publish", "scripts/release-oci.sh promote")
+        attests = self.using("publish", "attest-build-provenance")
+        digests = {f"${{{{ steps.{index['id']}.outputs.{image}_digest }}}}" for image in ("api", "proxy")}
+        self.assertEqual({step["with"]["subject-digest"] for step in attests}, digests)
+        # A retry keeps a release tag only if its image was attested under the name promote is
+        # given, so each attestation's name is that repository.
+        names = {f"${{{{ steps.{index['id']}.outputs.{image}_name }}}}" for image in ("api", "proxy")}
+        self.assertEqual({step["with"]["subject-name"] for step in attests}, names)
+        for image, repository in (("api", "$REPOSITORY"), ("proxy", "$REPOSITORY-proxy")):
+            self.assertIn(f'echo "{image}_name={repository}"', index["run"])
+            self.assertIn(f'promote "{repository}" ', promote["run"])
+        position = [id(step) for step in steps].index
+        self.assertTrue(all(position(id(step)) < position(id(promote)) for step in attests))
+        self.assertLessEqual(digests, set(promote["env"].values()))
 
 
 class TheReader(unittest.TestCase):

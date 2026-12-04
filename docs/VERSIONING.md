@@ -199,8 +199,19 @@ The steps to make release `X.Y.Z`; the decision to release, and the version, are
    [self-hosting checks](SELF-HOSTING.md#obtain-and-verify). Image publication verifies the exact
    revision's three workflow dispatches, the complete binary asset set, checksums and attestations
    against the same source commit. This check runs after GitHub makes the release public, so
-   complete the draft checks before publishing. If publication fails partway, rerun the original workflow so
-   the immutable tags already staged for that run can be reused.
+   complete the draft checks before publishing. If publication fails partway, re-run all jobs. Each
+   attempt pushes its images under tags named for the run and the attempt, keeps the digests its
+   own pushes reported, builds each index from those digests, attests it, and only then moves the
+   release tag; a release tag an earlier attempt already moved is kept only if it names an index
+   this workflow attested under that repository's name for this commit and tag. No tag is read to
+   decide what is published, so an image someone with push access left under a staging tag is
+   overwritten by the push, or stops the attempt where tags are immutable; it is never tested or
+   attested. What this binds is the published index to the images one attempt built, tested and
+   pushed; the builds are not reproducible, and someone with push access can still move a tag
+   afterwards, so deploy by digest.
+   These steps run only for a release and have run only against a stand-in registry
+   (`scripts/test-release-oci.py`), so a real release dry run is still needed before relying on
+   them.
 9. **Check the images**: `publish-image.yml` green, and the image references from its summary
    added to the release body.
 
