@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { syncParent } from './durability.mjs';
@@ -42,15 +42,35 @@ export async function networkPreflight(network) {
 
 /** The program copies `snapshotWalletPrograms` (config.mjs) makes in a session's `programs` directory. */
 const PROGRAM_COPIES = Object.freeze(['ozpb', 'stellar', 'ozpb-execution-runtime']);
+/** The file in each session directory recording its backend's process ID, written before the copies. */
+const BACKEND_PID = 'backend.pid';
+
+/**
+ * Whether the backend recorded in `session` may still run: its process exists, or its record cannot be
+ * read. A session without a record, which holds no copies a recording backend made, counts as stopped.
+ */
+function backendMayRun(session, own) {
+  const path = join(session, BACKEND_PID);
+  let text;
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || !own(stat) || stat.size > 16) return true;
+    text = readFileSync(path, 'utf8');
+  } catch (error) { return error?.code !== 'ENOENT'; }
+  const pid = /^([1-9][0-9]{0,9})\n$/.exec(text)?.[1];
+  if (!pid) return true;
+  try { process.kill(Number(pid), 0); return true; } catch (error) { return error?.code !== 'ESRCH'; }
+}
 
 /**
  * Removes program copies left in this work root's other sessions by backends that were killed before
  * they could remove their own. Call it only while this backend holds its network's port: a work root
- * serves one network, whose backends all listen on that port, so no other backend of this work root
- * is running then. Only a `programs` directory of this user's, in a session directory of this user's,
- * holding nothing but those copies as regular files, is removed; links are never followed, and
- * anything else is left as it is. The sessions themselves are retained. Never fails: what it cannot
- * read or remove is left for a later start.
+ * serves one network, whose backends all listen on that port, so every other backend of this work
+ * root has stopped or been told to stop. One told to stop may still be finishing its requests, so the
+ * copies of a session whose recorded backend process still runs are kept. Only a `programs` directory
+ * of this user's, in a session directory of this user's, holding nothing but those copies as regular
+ * files, is removed; links are never followed, and anything else is left as it is. The sessions
+ * themselves are retained. Never fails: what it cannot read or remove is left for a later start.
  */
 export function removeStalePrograms(workRoot, currentSession) {
   const own = (stat) => stat.uid === process.getuid();
@@ -64,6 +84,7 @@ export function removeStalePrograms(workRoot, currentSession) {
       const outer = lstatSync(session);
       const inner = lstatSync(programs);
       if (!outer.isDirectory() || !own(outer) || !inner.isDirectory() || !own(inner)) continue;
+      if (backendMayRun(session, own)) continue;
       const entries = readdirSync(programs);
       if (!entries.every((entry) => PROGRAM_COPIES.includes(entry) && lstatSync(join(programs, entry)).isFile())) continue;
       for (const entry of entries) unlinkSync(join(programs, entry));
@@ -82,6 +103,7 @@ export async function createWalletRuntime(configPath, { actionsFactory } = {}) {
   const programs = join(root, 'programs');
   const cleanup = () => rmSync(programs, { recursive: true, force: true });
   try {
+    writeFileSync(join(root, BACKEND_PID), `${process.pid}\n`, { flag: 'wx', mode: 0o600 });
     const config = snapshotWalletPrograms(operator, programs);
     const runtime = await assembleRuntime(config, root, actionsFactory);
     runtime.server.once('close', cleanup);
