@@ -591,14 +591,19 @@ transport's bounds and the build-worker launcher, and runs the Compose package, 
 retains, and rootless worker containment.
 
 The package keeps confidential input out of logs by retaining none
-([data handling](SELF-HOSTING.md#data-handling-and-handover)), and `scripts/check-log-redaction.py`
-reads the files it ships and fails on a setting that would retain a log or print a credential:
-the proxy's loggers must discard, with no access log, debug mode, credential logging or admin
-endpoint; both Compose services and the build-worker containers must use the `none` log driver,
-and the systemd unit must send the API's output to `null`; the entrypoint must not trace or print
-the bearer token or the trust inputs; and the workspace must link no log subscriber or telemetry
-crate, so the log events of the server's dependencies go nowhere. Its self-test changes each
-setting in turn and requires the refusal.
+([data handling](SELF-HOSTING.md#data-handling-and-handover)). `scripts/check-log-redaction.py`
+holds the files that do this to review: it records the SHA-256 of the proxy configuration, the
+Compose file, the systemd unit, the entrypoint, the build-worker launcher and the Dockerfile as
+last reviewed, and fails on any change to one until a reviewer has read it and recorded its new
+digest. Shell and configuration have more ways to print a variable or keep output than any list of
+patterns names, so that review is the control. The check's patterns are a tripwire on top, for the
+known settings: the proxy's loggers must discard, with no access log, debug mode, credential
+logging or admin endpoint; both Compose services and the build-worker containers must use the
+`none` log driver, and the systemd unit must send the API's output to `null`; the entrypoint must
+not trace, or print the bearer token or the trust inputs in the ways the check names; and the
+workspace must link none of the log subscriber and telemetry crates it lists. Its self-test changes
+each setting in turn and requires the refusal, and requires any change to a pinned file, including
+ways of printing the token that no pattern names, to be refused until its digest is recorded.
 
 The container test also reads what a running endpoint retains. It keeps both Compose services'
 output (the `json-file` log driver in place of `none`), and `scripts/check-hosted-retention.py`

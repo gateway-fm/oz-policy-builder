@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""Refuse a self-hosting package that would retain request data, a credential or debug output.
+"""Refuse a change to the self-hosting package's log handling that nobody has reviewed.
 
 The shipped package keeps confidential input out of logs by not retaining any: the proxy's
 loggers discard, the containers and the systemd unit drop their output, and nothing prints the
-bearer token or the trust inputs. This reads those settings in the files the package ships and
-fails on any that would turn a log back on. It reads configuration only; it does not run the
-endpoint, and it does not read the server's own Rust log statements, which are reviewed.
+bearer token or the trust inputs. Ordinary shell and configuration have more ways to print a
+variable or keep output than any list of patterns names, so the files that do this are pinned:
+each one's SHA-256 as last reviewed is recorded in PINS, and any change to one fails here until a
+reviewer has read it and recorded its new digest. The patterns below are a tripwire on top: they
+name the known settings and commands that would turn a log back on or print a credential, and
+passing them is not evidence that nothing else does. The lockfile is not pinned, since every
+dependency update changes it; it is held to a list of log and telemetry crates, a tripwire too.
+This reads files only; it does not run the endpoint, and it does not read the server's own Rust
+log statements, which are reviewed.
 """
 import argparse
 import ast
+import hashlib
 from pathlib import Path
 import re
 import sys
@@ -22,6 +29,9 @@ LAUNCHER = "deployment/worker-launcher.py"
 DOCKERFILE = "deployment/Dockerfile"
 LOCK = "Cargo.lock"
 FILES = (CADDYFILE, COMPOSE, UNIT, ENTRYPOINT, LAUNCHER, DOCKERFILE, LOCK)
+# `SHA256  PATH` for each reviewed file, as `shasum -a 256` prints it.
+PINS = "scripts/log-redaction-reviewed.sha256"
+REVIEWED = (CADDYFILE, COMPOSE, UNIT, ENTRYPOINT, LAUNCHER, DOCKERFILE)
 
 # What the entrypoint holds in its environment: the credential and the trust inputs, whose RPC
 # URLs can carry a provider key in their query strings.
@@ -218,13 +228,31 @@ def check_lock(text):
             "carry before linking one" for crate in sorted(linked & LOG_SINK_CRATES)]
 
 
-def check(root):
-    root = Path(root)
-    read = {name: (root / name).read_text() for name in FILES}
+def check_reviewed(root):
+    pins = {}
+    for number, line in enumerate((root / PINS).read_text(encoding="utf-8").splitlines(), 1):
+        match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
+        if not match or match[2] in pins:
+            return [f"{PINS}:{number}: expected one line per file, `SHA256  PATH`"]
+        pins[match[2]] = match[1]
+    if sorted(pins) != sorted(REVIEWED):
+        return [f"{PINS}: must pin exactly {', '.join(REVIEWED)}"]
+    return [f"{name} changed since its log-redaction review: read the change for anything that "
+            f"prints or keeps the token, the trust inputs or request data, then record its new "
+            f"SHA-256 in {PINS}" for name in REVIEWED
+            if hashlib.sha256((root / name).read_bytes()).hexdigest() != pins[name]]
+
+
+def tripwire(root):
+    read = {name: (Path(root) / name).read_text() for name in FILES}
     return (check_caddyfile(read[CADDYFILE]) + check_compose(read[COMPOSE])
             + check_environ(COMPOSE, read[COMPOSE]) + check_environ(DOCKERFILE, read[DOCKERFILE])
             + check_unit(read[UNIT]) + check_launcher(read[LAUNCHER])
             + check_entrypoint(read[ENTRYPOINT]) + check_lock(read[LOCK]))
+
+
+def check(root):
+    return check_reviewed(Path(root)) + tripwire(root)
 
 
 def main():
@@ -239,7 +267,8 @@ def main():
         print(f"log redaction refused: {problem}", file=sys.stderr)
     if problems:
         return 1
-    print("log redaction: every shipped log sink discards; no credential or trust input is printed")
+    print("log redaction: the reviewed files are unchanged, and no known setting in them keeps a log "
+          "or prints a credential")
     return 0
 
 
