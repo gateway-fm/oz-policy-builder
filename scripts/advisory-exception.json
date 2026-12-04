@@ -4,7 +4,7 @@
       "advisory": "RUSTSEC-2026-0387",
       "baseline_revision": "c25aa212e1413f44df9f81c3cbdd42f7e07f98b5",
       "owner": "IvanBelyakoff",
-      "expires_utc": "2026-12-11",
+      "expires_utc": "2027-03-04",
       "lock_inventories": {
         "Cargo.lock": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "contracts/Cargo.lock": "f9e4f135c5198f3897c2e288806660a35497f5663606430c3fb7d1e6a9f6f7be",

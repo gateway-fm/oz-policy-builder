@@ -19,13 +19,13 @@ not a fix to crypto-bigint or a claim of constant-time execution. It requires ac
 the maintainer approving the change. IvanBelyakoff owns reassessment and removal, tracked
 in [issue #94](https://github.com/gateway-fm/oz-policy-builder/issues/94).
 
-The exception expires at **2026-12-11 00:00 UTC** (extended on 11 November 2026, below). The required supply-chain gate refuses an
-expired exception and refuses changes to the reviewed affected packages or their direct
-dependents in any audited lockfile: the three workspaces' and the one every generated policy
-embeds. Other advisory, source and license failures remain failures. The root workspace's
-reviewed affected-package inventory is empty; introducing this dependency there also causes
-refusal. Every cargo-deny audit uses `--locked`, so metadata resolution cannot silently replace
-a reviewed lockfile after the inventory check.
+The exception expires at **2027-03-04 00:00 UTC** (extended on 11 November and 4 December 2026,
+below). The required supply-chain gate refuses an expired exception and refuses changes to the
+reviewed affected packages or their direct dependents in any audited lockfile: the three
+workspaces' and the one every generated policy embeds. Other advisory, source and license
+failures remain failures. The root workspace's reviewed affected-package inventory is empty;
+introducing this dependency there also causes refusal. Every cargo-deny audit uses `--locked`,
+so metadata resolution cannot silently replace a reviewed lockfile after the inventory check.
 
 ### Reviewed scope
 
@@ -134,6 +134,24 @@ reviewed for contracts: soroban-sdk 28.0.0 → soroban-env-host 28.0.2 → ellip
 crypto-bigint 0.5.5, with ECDSA 0.16.9, K256 0.13.4, P256 0.13.2 and primeorder 0.13.6, reached
 on the host through `soroban-sdk`; `cargo tree` for `wasm32v1-none` finds no crypto-bigint. The
 reviewed scope, owner and **11 December 2026 expiry** are unchanged.
+
+### Expiry extension (4 December 2026)
+
+The exception would expire on 11 December with no compatible fixed chain available, so it is
+extended to **4 March 2027 00:00 UTC**. Nothing else changes: the lock inventories are the ones
+recorded on 3 December for the three workspaces and on 4 December for the generated policy
+lockfile, the reviewed scope and the limits below are unchanged, and the guard still refuses any
+change to them.
+
+Rechecked on crates.io on 4 December 2026: the newest published Soroban host, 30.0.1, still
+requires p256 ^0.13.2, k256 ^0.13.3, ecdsa ^0.16.7 and elliptic-curve ^0.13.5, which select
+crypto-bigint 0.5.x. No code or manifest in this tree uses p256, k256, ecdsa, elliptic-curve or
+crypto-bigint directly; project signing still uses Ed25519.
+
+This is continued bounded risk acceptance, not remediation. It requires acceptance by the
+maintainer approving this change, and
+[issue #94](https://github.com/gateway-fm/oz-policy-builder/issues/94) stays open until the
+exception can be removed.
 
 ### Limits and removal
 
