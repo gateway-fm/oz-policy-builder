@@ -62,4 +62,30 @@ cargo deny --locked check advisories -A advisory-not-detected
 cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories
 cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories -A advisory-not-detected
 
+# Generated policy crates are standalone workspaces. Their committed locks also
+# govern the inputs a consumer gets when building those policies independently.
+# Include every declared exclusion even when its lockfile is missing, and include
+# any additional standalone lockfiles found under contracts.
+standalone_locks=$(python3 - <<'PYLOCKS'
+from pathlib import Path
+import tomllib
+
+contracts = Path("contracts")
+workspace = tomllib.loads((contracts / "Cargo.toml").read_text())["workspace"]
+locks = {contracts / name / "Cargo.lock" for name in workspace["exclude"]}
+print("\n".join(map(str, sorted(locks.union(contracts.glob("*/Cargo.lock"))))))
+PYLOCKS
+)
+while IFS= read -r lockfile; do
+    manifest="${lockfile%Cargo.lock}Cargo.toml"
+    if [[ ! -f "$lockfile" || ! -f "$manifest" ]]; then
+        echo "Missing standalone policy lockfile or manifest: $lockfile, $manifest" >&2
+        exit 1
+    fi
+    echo "== standalone policy: $lockfile =="
+    cargo deny --locked --manifest-path "$manifest" --config deny.toml check licenses bans sources \
+        -A license-not-encountered -A license-exception-not-encountered
+    cargo deny --locked --manifest-path "$manifest" --config contracts/deny-standalone.toml check advisories
+done <<< "$standalone_locks"
+
 echo "LICENSE & SUPPLY-CHAIN GATE PASSED"

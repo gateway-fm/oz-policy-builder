@@ -1,8 +1,8 @@
 # Build only with scripts/hosted-context.py; the context is an immutable source allowlist.
 # Caddy's upstream executable carries cap_net_bind_service. Remove it because this proxy
 # listens on 8443 and must run with an empty capability bounding set (otherwise exec is EPERM).
-FROM caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS proxy
-RUN setcap -r /usr/bin/caddy
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS proxy
+RUN apk upgrade --no-cache && setcap -r /usr/bin/caddy
 USER 10001:10001
 
 # The toolchain pin is part of every generated Wasm's identity.
@@ -19,14 +19,16 @@ COPY contracts/golden-transfer-policy ./contracts/golden-transfer-policy
 COPY .github/workflows/nightly-live.yml ./.github/workflows/nightly-live.yml
 COPY deployment ./deployment
 # The official Stellar CLI links libdbus even when only its build/version commands are used.
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates pkg-config libssl-dev libdbus-1-3 \
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends curl ca-certificates pkg-config libssl-dev libdbus-1-3 \
     && rm -rf /var/lib/apt/lists/* \
     && sh deployment/install-tools.sh "$TARGETARCH" \
     && cargo build --locked --release -p ozpb-cli -p ozpb-mcp-server -p ozpb-build-runner \
     && cargo vendor --locked --manifest-path contracts/golden-transfer-policy/Cargo.toml /opt/ozpb/vendor >/dev/null
 
 FROM rust:1.91.1-slim-trixie@sha256:f75071363e7f4771769d4cf81b1b7b290e607f4d4459e8731f6abdcee9982dc8 AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 libssl3t64 libdbus-1-3 \
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates python3 libssl3t64 libdbus-1-3 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 ozpb && useradd --uid 10001 --gid 10001 --home-dir /tmp/ozpb --no-create-home ozpb \
     && mkdir -p /opt/ozpb /var/cache/ozpb /tmp/ozpb /run/ozpb \

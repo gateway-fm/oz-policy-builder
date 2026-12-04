@@ -9,9 +9,9 @@ The exception expires at **2026-12-11 00:00 UTC** (extended on 11 November 2026,
 expired exception and refuses changes to the reviewed affected packages or their direct
 dependents in any of the three workspace lockfiles. Other advisory, source and license
 failures remain failures. The root workspace's reviewed affected-package inventory is empty;
-introducing this dependency there also causes refusal. All six cargo-deny audits use
-`--locked`, so metadata resolution cannot silently replace a reviewed lockfile after
-the inventory check.
+introducing this dependency there also causes refusal. The four standalone policies use
+their own advisory configuration with no exceptions. All cargo-deny invocations use
+`--locked` to preserve the reviewed lockfiles during metadata resolution.
 
 ## Reviewed scope
 

@@ -29,6 +29,7 @@ ureq = { workspace = true }
 ozpb-domain = { workspace = true }
 
 [dev-dependencies]
+tokio-util = { version = "0.7", features = ["io"] }
 # The stdio suite drives the real binary, so it needs the same fixtures and the same development
 # registry signer the toolkit tests use — otherwise the one call this milestone contracts stays
 # untested at the boundary that serves it.

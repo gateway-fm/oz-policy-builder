@@ -63,6 +63,8 @@ pub(crate) struct HttpSecurity {
     bearer: Arc<str>,
     quota: Arc<RequestQuota>,
     max_body_bytes: usize,
+    body_readers: Arc<tokio::sync::Semaphore>,
+    body_timeout: Duration,
 }
 
 impl HttpSecurity {
@@ -71,6 +73,8 @@ impl HttpSecurity {
             bearer: Arc::from(bearer),
             quota: Arc::new(quota),
             max_body_bytes,
+            body_readers: Arc::new(tokio::sync::Semaphore::new(8)),
+            body_timeout: Duration::from_secs(30),
         }
     }
 }
@@ -95,19 +99,33 @@ async fn enforce_http_security(
     // rmcp reads the body itself with an unbounded collect, and axum's `DefaultBodyLimit` only
     // configures axum's own extractors, so the bound is applied here. rmcp buffers the whole
     // body anyway; buffering it here first is bounded by the same limit.
+    let Ok(reader) = security.body_readers.try_acquire() else {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            "request body capacity exceeded",
+        )
+            .into_response();
+    };
     let (parts, body) = request.into_parts();
     let limited = http_body_util::Limited::new(body, security.max_body_bytes);
-    let bytes: Bytes = match http_body_util::BodyExt::collect(limited).await {
-        Ok(collected) => collected.to_bytes(),
-        Err(error) if error.is::<http_body_util::LengthLimitError>() => {
+    let bytes: Bytes = match tokio::time::timeout(
+        security.body_timeout,
+        http_body_util::BodyExt::collect(limited),
+    )
+    .await
+    {
+        Err(_) => return (StatusCode::REQUEST_TIMEOUT, "request body timed out").into_response(),
+        Ok(Ok(collected)) => collected.to_bytes(),
+        Ok(Err(error)) if error.is::<http_body_util::LengthLimitError>() => {
             return (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "request body exceeds the limit",
             )
                 .into_response();
         }
-        Err(_) => return (StatusCode::BAD_REQUEST, "unreadable request body").into_response(),
+        Ok(Err(_)) => return (StatusCode::BAD_REQUEST, "unreadable request body").into_response(),
     };
+    drop(reader);
     next.run(Request::from_parts(parts, Body::from(bytes)))
         .await
 }
@@ -454,6 +472,38 @@ mod tests {
             .await
             .expect("infallible router")
             .status()
+    }
+
+    #[tokio::test]
+    async fn intake_timeout_and_capacity_are_released_for_subsequent_requests() {
+        let mut security = HttpSecurity::new(TOKEN, RequestQuota::per_minute(10), 1024);
+        security.body_timeout = Duration::from_millis(10);
+        let readers = Arc::new(tokio::sync::Semaphore::new(1));
+        security.body_readers = readers.clone();
+        let router = guard(
+            axum::Router::new().route(MCP_PATH, axum::routing::post(|| async { "ok" })),
+            security,
+        );
+        let reservation = readers.acquire().await.expect("slot");
+        assert_eq!(
+            post(&router, Some(TOKEN), vec![]).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        drop(reservation);
+
+        let (_writer, reader) = tokio::io::duplex(16);
+        let body = Body::from_stream(tokio_util::io::ReaderStream::new(reader));
+        let req = Request::post(MCP_PATH)
+            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .body(body)
+            .expect("request");
+        let response = router
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("infallible router");
+        assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(post(&router, Some(TOKEN), vec![]).await, StatusCode::OK);
     }
 
     #[tokio::test]

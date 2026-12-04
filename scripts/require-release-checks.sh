@@ -3,10 +3,14 @@
 set -euo pipefail
 revision=$(git rev-parse --verify 'HEAD^{commit}')
 for workflow in ci.yml nightly-live.yml mutation.yml; do
-    passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --event workflow_dispatch \
-        --commit "$revision" --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
-    if [ "$passed" != "$revision" ]; then
-        echo "::error::$workflow needs a successful dispatch on $revision before release"
+    # Select the latest dispatch before evaluating its status. An older success must
+    # not authorize a release after a more recent failed or still-running dispatch.
+    latest=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --event workflow_dispatch \
+        --commit "$revision" --limit 1 --json headSha,status,conclusion,databaseId)
+    if ! jq -e --arg revision "$revision" '.[0] | .headSha == $revision and .status == "completed" and .conclusion == "success"' \
+        <<<"$latest" >/dev/null; then
+        echo "::error::$workflow needs a successful latest dispatch on $revision before release"
         exit 1
     fi
+    echo "$workflow passed on $revision in run $(jq -r '.[0].databaseId' <<<"$latest")"
 done

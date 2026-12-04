@@ -1,0 +1,6 @@
+# Advisory policy for independently built contracts. The toolkit's temporary
+# native-workspace exception is scoped to the inventories in advisory-exception.json.
+[advisories]
+version = 2
+yanked = "deny"
+ignore = []
