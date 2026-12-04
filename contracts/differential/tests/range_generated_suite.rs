@@ -237,6 +237,54 @@ fn range_cases_agree_through_the_compiled_policy() {
     range_cases_agree(Policy::Native);
 }
 
+/// A contract receives an argument as a value, not as its spelling. Every case replayed with its
+/// i128 and address arguments given as canonical `ScVal` XDR instead of typed reaches the
+/// compiled policy as the same values, so the policy's verdict is the case's, and the reference
+/// evaluator must reach it from the XDR form too. The account's own address stays typed: the
+/// replay puts the registered account in its place, which an XDR spelling cannot name.
+#[test]
+fn arguments_given_as_xdr_are_decided_as_their_typed_values() {
+    use xdr30::WriteXdr;
+    let spec = range_transfer_spec();
+    let account = spec.spec().smart_account.address.clone();
+    let as_xdr = |value: &ArgValue| {
+        let scval = match value {
+            ArgValue::I128(number) => xdr30::ScVal::from(*number),
+            ArgValue::Address(strkey) if *strkey != account => {
+                xdr30::ScVal::Address(strkey.parse().expect("a strkey address"))
+            }
+            other => return other.clone(),
+        };
+        ArgValue::ScvalXdr(
+            scval
+                .to_xdr_base64(xdr30::Limits::none())
+                .expect("canonical XDR"),
+        )
+    };
+    let mut respelled = 0;
+    for case in build_suite(&spec) {
+        let mut spelled = case.clone();
+        spelled.invocation.args = case.invocation.args.iter().map(as_xdr).collect();
+        if spelled.invocation.args == case.invocation.args {
+            continue;
+        }
+        respelled += 1;
+        let actual = run_case(&spec, &spelled, &Policy::Native);
+        let reference = matches!(
+            evaluate(&spec, &spelled.context, &spelled.invocation),
+            Verdict::Permit
+        );
+        assert_eq!(
+            (actual.is_ok(), reference),
+            (case.expect_permit, case.expect_permit),
+            "{} as XDR ({:?}): policy={actual:?}, evaluator permit={reference}",
+            case.label,
+            case.class,
+        );
+    }
+    assert!(respelled > 0, "the suite has typed arguments to respell");
+}
+
 #[test]
 #[ignore = "requires the range policy's Wasm: OZPB_RANGE_POLICY_WASM=<path>, built by stellar \
             contract build --manifest-path contracts/range-transfer-policy/Cargo.toml; run by \

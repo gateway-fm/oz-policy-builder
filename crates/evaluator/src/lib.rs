@@ -18,7 +18,7 @@ use ozpb_policy_spec::{
     ValidatedSpec,
 };
 use serde::{Deserialize, Serialize};
-use stellar_xdr::{Limits, ScAddress, ScVal, WriteXdr};
+use stellar_xdr::{Limits, ReadXdr, ScAddress, ScVal, WriteXdr};
 
 pub mod spending_limit;
 
@@ -334,7 +334,8 @@ fn tuple_matches(
 }
 
 fn constraint_satisfied(c: &Constraint, ctx: &EvalContext, value: &ArgValue) -> bool {
-    match (c, value) {
+    let typed = typed_form(value);
+    match (c, typed.as_ref().unwrap_or(value)) {
         (Constraint::EqAddress { value: expected }, ArgValue::Address(actual)) => match expected {
             AddressRef::SelfAccount(_) => *actual == ctx.smart_account,
             AddressRef::Address(a) => actual == a,
@@ -361,6 +362,31 @@ fn constraint_satisfied(c: &Constraint, ctx: &EvalContext, value: &ArgValue) -> 
         (Constraint::AnyValue, _) => true,
         // Type mismatch between constraint and value: never satisfied (fail closed).
         _ => false,
+    }
+}
+
+/// An i128 or a plain address given as its canonical `ScVal` XDR, in the typed form the typed
+/// constraints compare. The contract receives the value, not its spelling, so the two forms are
+/// one argument. Anything else stays as given: another value, a muxed address, and a spelling
+/// that decodes to one of these values but is not its canonical XDR (the decoder skips
+/// whitespace), which an exact-XDR constraint would not take either.
+fn typed_form(value: &ArgValue) -> Option<ArgValue> {
+    let ArgValue::ScvalXdr(encoded) = value else {
+        return None;
+    };
+    // These fixed-size protocol values need at most 44 bytes of XDR; a longer value is
+    // refused by the bound before it is read whole.
+    let limits = Limits { depth: 8, len: 128 };
+    let decoded = ScVal::from_xdr_base64(encoded, limits.clone()).ok()?;
+    if decoded.to_xdr_base64(limits).ok()? != *encoded {
+        return None;
+    }
+    match decoded {
+        ScVal::I128(parts) => Some(ArgValue::I128(i128::from(&parts))),
+        ScVal::Address(address @ (ScAddress::Account(_) | ScAddress::Contract(_))) => {
+            Some(ArgValue::Address(address.to_string()))
+        }
+        _ => None,
     }
 }
 
@@ -982,6 +1008,119 @@ mod tests {
             evaluate(&validated(), &base_ctx(), &inv),
             Verdict::Deny(DenyReason::NoTupleMatched)
         );
+    }
+
+    fn xdr(value: ScVal) -> ArgValue {
+        ArgValue::ScvalXdr(value.to_xdr_base64(Limits::none()).unwrap())
+    }
+
+    fn xdr_address(strkey: &str) -> ArgValue {
+        xdr(ScVal::Address(strkey.parse().unwrap()))
+    }
+
+    /// A contract receives an argument as a value, not as a spelling: an i128 or a plain
+    /// address given as its canonical `ScVal` XDR is the same argument as the typed form, and
+    /// the generated policy permits it as it permits that form. The value still decides, a type
+    /// mismatch still denies, and only the canonical spelling is that argument.
+    #[test]
+    fn an_i128_or_address_given_as_xdr_is_matched_as_its_value() {
+        let as_xdr = [
+            xdr_address(fixtures::ACCOUNT),
+            xdr_address(fixtures::MERCHANT),
+            xdr(ScVal::from(AMOUNT)),
+        ];
+        let with = |index: usize, value: ArgValue| {
+            let mut invocation = original_invocation();
+            invocation.args[index] = value;
+            evaluate(&validated(), &base_ctx(), &invocation)
+        };
+        for (index, value) in as_xdr.iter().enumerate() {
+            assert_eq!(
+                with(index, value.clone()),
+                Verdict::Permit,
+                "argument {index}"
+            );
+        }
+        let all = Invocation {
+            args: as_xdr.to_vec(),
+            ..original_invocation()
+        };
+        assert_eq!(evaluate(&validated(), &base_ctx(), &all), Verdict::Permit);
+
+        let refused = Verdict::Deny(DenyReason::NoTupleMatched);
+        assert_eq!(with(2, xdr(ScVal::from(AMOUNT + 1))), refused);
+        assert_eq!(with(1, xdr_address(fixtures::DELEGATE)), refused);
+        assert_eq!(with(1, xdr(ScVal::from(42_i128))), refused);
+        assert_eq!(with(2, xdr_address(fixtures::MERCHANT)), refused);
+        // The decoder skips whitespace, so this spelling decodes to the recorded amount. It is
+        // not the canonical XDR, which an exact-XDR constraint would not take either.
+        let ArgValue::ScvalXdr(canonical) = xdr(ScVal::from(AMOUNT)) else {
+            unreachable!("xdr() spells a value as XDR")
+        };
+        let spaced = format!("{} {}", &canonical[..4], &canonical[4..]);
+        assert_eq!(
+            ScVal::from_xdr_base64(&spaced, Limits::none()).unwrap(),
+            ScVal::from(AMOUNT)
+        );
+        assert_eq!(with(2, ArgValue::ScvalXdr(spaced)), refused);
+    }
+
+    /// Each i128 comparison takes an XDR-given value at its bound, and one past it, as it takes
+    /// the typed value.
+    #[test]
+    fn an_xdr_given_i128_meets_each_bound_as_the_typed_value_does() {
+        let ctx = base_ctx();
+        let cases = [
+            (Constraint::LeI128 { max: "20".into() }, 20, 21),
+            (Constraint::GeI128 { min: "10".into() }, 10, 9),
+            (
+                Constraint::RangeI128 {
+                    min: "10".into(),
+                    max: "20".into(),
+                },
+                10,
+                9,
+            ),
+            (
+                Constraint::RangeI128 {
+                    min: "10".into(),
+                    max: "20".into(),
+                },
+                20,
+                21,
+            ),
+            (Constraint::EqI128 { value: "15".into() }, 15, 16),
+            (Constraint::EqI128 { value: "15".into() }, 15, 14),
+        ];
+        for (constraint, inside, outside) in cases {
+            for (value, satisfied) in [(inside, true), (outside, false)] {
+                assert_eq!(
+                    constraint_satisfied(&constraint, &ctx, &ArgValue::I128(value)),
+                    satisfied,
+                    "{constraint:?} typed {value}"
+                );
+                assert_eq!(
+                    constraint_satisfied(&constraint, &ctx, &xdr(ScVal::from(value))),
+                    satisfied,
+                    "{constraint:?} as XDR {value}"
+                );
+            }
+        }
+        // An exact-XDR constraint still takes the value in either form.
+        let exact = Constraint::EqScval {
+            xdr_base64: ScVal::from(15_i128).to_xdr_base64(Limits::none()).unwrap(),
+        };
+        assert!(constraint_satisfied(
+            &exact,
+            &ctx,
+            &xdr(ScVal::from(15_i128))
+        ));
+        assert!(constraint_satisfied(&exact, &ctx, &ArgValue::I128(15)));
+        assert!(!constraint_satisfied(
+            &exact,
+            &ctx,
+            &xdr(ScVal::from(16_i128))
+        ));
     }
 
     // --- lifetime / state ---------------------------------------------------------------
