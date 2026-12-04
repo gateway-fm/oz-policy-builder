@@ -56,6 +56,37 @@ test('an account creation refused unsent after its verifier was created reuses t
     && call[2] === WEBAUTHN_WASM), 'the reused verifier is read back with the pinned code');
   assert.equal(result.receipts.length, 3, 'the verifier\'s receipt, the account\'s and the sample funding');
 });
+test('a verifier an earlier try created is read again from a node at or past its creation, and never created twice', async () => {
+  const { actions, network, calls, f } = setup();
+  const create = network.create;
+  let refusedOnce = false;
+  network.create = async (hash, args, stage) => {
+    if (stage === 'deploy-account' && !refusedOnce) { refusedOnce = true; throw Object.assign(new Error('refused'), { reason: 'fee_cap' }); }
+    return create(hash, args, stage);
+  };
+  const confirm = async () => actions['confirm-account']({
+    id: (await actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey })).action.id });
+  const creations = () => calls.filter((call) => typeof call === 'string' && call.startsWith('deploy-'));
+  await assert.rejects(confirm(), (error) => error.reason === 'fee_cap');
+  // The verifier was created at ledger 124. Each read of it takes the next answer: a node that does not
+  // answer, or the ledger of one that does.
+  const instance = network.requireInstance;
+  let answers = [];
+  network.requireInstance = async (address, hash) => {
+    const answer = address === f.wallet.verifier ? answers.shift() : undefined;
+    if (answer === 'unanswered') throw new Error('wallet network operation refused');
+    const read = await instance(address, hash);
+    return answer === undefined ? read : { ...read, instanceLedger: answer };
+  };
+  // Nodes that never catch up refuse the try before anything is sent; it may be confirmed again.
+  answers = ['unanswered', 123, 123, 123, 123];
+  await assert.rejects(confirm(), /refused/);
+  assert.deepEqual(creations(), ['deploy-verifier'], 'nothing is created while the verifier does not read back');
+  answers = [123, 'unanswered', 124];
+  const result = await confirm();
+  assert.deepEqual(result.wallet, f.wallet);
+  assert.deepEqual(creations(), ['deploy-verifier', 'deploy-account']);
+});
 for (const change of [{ id: xdr.ScVal.scvU32(8) }, { id: xdr.ScVal.scvU32(0), name: xdr.ScVal.scvU32(1) }]) {
 test(`wrong fresh owner ${change.name ? 'name type' : 'rule ID'} never triggers sample funding or returns a wallet`, async () => {
   const { actions, network, calls, f } = setup();

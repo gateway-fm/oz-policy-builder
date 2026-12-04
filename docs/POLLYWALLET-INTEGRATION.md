@@ -355,7 +355,9 @@ already done is paid for twice: a deployment whose upload had returned does not 
 again, and its new preview finds the code stored and leaves the upload out of the session cap and
 the account check. If that code becomes unavailable before confirmation, the wallet requires a
 new upload preview and consent. An account creation whose verifier had been created reuses it once it reads
-back with the pinned code (the verifier holds no credential; the account's signer names it). A
+back with the pinned code from a node at or past its creation (the verifier holds no credential; the
+account's signer names it); until then the try is refused before anything is sent, and no second
+verifier is created. A
 created contract is read back from a node at or past the ledger that included its creation, asked
 again a few times while the node lags. A verifier or policy that still does not read back is kept
 for the session: confirming the account creation or the deployment again reads that contract back

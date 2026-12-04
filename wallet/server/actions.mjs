@@ -222,7 +222,8 @@ export function createWalletActions({ session, toolchain, network, native = null
   /**
    * The verifier an account creation deployed before the account's own creation was refused unsent. The
    * verifier holds no credential or owner (the account's signer names both), so the next try reuses it
-   * once it reads back with the pinned code, rather than paying for a second one.
+   * once it reads back with the pinned code from a node at or past its creation, rather than paying for
+   * a second one.
    */
   let createdVerifier = null;
   let sampleAccount = null;
@@ -507,9 +508,15 @@ export function createWalletActions({ session, toolchain, network, native = null
           await requirePinned(WEBAUTHN_WASM);
           await network.fundPayer();
           if (createdVerifier) {
-            // A verifier that no longer reads back is not reused: this try deploys a new one.
-            try { await network.requireInstance(createdVerifier.contractId, WEBAUTHN_WASM); verifier = createdVerifier; }
-            catch { createdVerifier = null; }
+            // Read again from a node at or past its creation, asked again while the node lags or does not
+            // answer. One that still does not read back refuses this try before anything is sent: a
+            // second verifier is never created and paid for.
+            const kept = createdVerifier;
+            await readAfter(async () => {
+              try { return { ledger: (await network.requireInstance(kept.contractId, WEBAUTHN_WASM)).instanceLedger }; }
+              catch { return { ledger: -1 }; }
+            }, kept.receipt.ledger);
+            verifier = kept;
           }
           verifier ??= await attempt.send(() => network.create(WEBAUTHN_WASM, [], 'deploy-verifier'));
           createdVerifier = verifier;
