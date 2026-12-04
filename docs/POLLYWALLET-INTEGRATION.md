@@ -87,9 +87,12 @@ one once it listens, and the old one still if the restart fails. The backend nev
 session launch URL. It writes it, mode `0600`, to `.ozpb-wallet-launch/<network>.url` in the
 operator's home directory (the directory `0700`; a directory or file that is a symbolic link,
 another user's, open to group or others, or under a directory another user can write is refused)
-and removes it when it stops cleanly. The page server prints that URL in its own terminal, once,
-and only while it holds both `127.0.0.1:3000` and `[::1]:3000` (on a host without an IPv6
-loopback, `127.0.0.1:3000` alone); a restarted backend's newer URL is printed when it appears.
+and removes it as soon as it is told to stop (Ctrl+C or `SIGTERM`), while it may still finish
+requests. A backend that is killed, or whose terminal closes, leaves the file: the page server may
+then print that ended session's URL, until the next backend's URL replaces it. The page server
+prints the URL in its own terminal, once, and only while it holds both `127.0.0.1:3000` and
+`[::1]:3000` (on a host without an IPv6 loopback, `127.0.0.1:3000` alone); a restarted backend's
+newer URL is printed when it appears.
 Start the backend and the page server in either order. A page server that refuses to start
 because another process holds `[::1]:3000` or `127.0.0.1:3000` names the address: open no URL from
 elsewhere, find that process (`lsof -nP -iTCP:3000 -sTCP:LISTEN`), stop it and start the page

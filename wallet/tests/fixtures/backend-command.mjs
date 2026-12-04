@@ -3,6 +3,7 @@
 // beside it (backend-cli-preload.mjs).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,4 +55,27 @@ export async function until(condition, what, ms = 20_000) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
+}
+
+/** A port free on 127.0.0.1 when it is asked for. */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
+  });
+}
+
+/**
+ * An unauthenticated pairing request to the backend on `port` that sends its headers and the first
+ * byte of its body, then waits: a backend told to stop keeps running until the socket is destroyed.
+ */
+export async function stalledRequest(t, port) {
+  const socket = connect({ host: '127.0.0.1', port });
+  socket.on('error', () => {});
+  t.after(() => socket.destroy());
+  await new Promise((resolve) => socket.once('connect', resolve));
+  socket.write(`POST /agent/connect HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\n`
+    + 'Content-Length: 1000\r\n\r\n{');
+  return socket;
 }

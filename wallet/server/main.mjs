@@ -148,7 +148,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     process.stderr.write(`The ${network.name} wallet backend is listening. Its session URL appears in the page server's terminal `
       + `(${network.name === 'mainnet' ? 'vite preview of the mainnet build' : 'the Vite development server'}), not here.\n`);
-    const stop = () => server.close();
+    // The URL goes when the backend is told to stop, not when its last request ends: a page server
+    // must not print it for a session that is ending.
+    const stop = () => { removeLaunchUrl(directory, network.name, launchUrl); server.close(); };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
     server.on('close', () => {

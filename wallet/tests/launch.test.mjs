@@ -8,7 +8,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, re
 import { join } from 'node:path';
 import test from 'node:test';
 import { launchDirectory, readLaunchUrl, removeLaunchUrl, writeLaunchUrl } from '../server/launch.mjs';
-import { backend, root, until } from './fixtures/backend-command.mjs';
+import { backend, freePort, root, stalledRequest, until } from './fixtures/backend-command.mjs';
 
 const url = (network = 'testnet', fill = 'a') => `http://localhost:3000/policy-builder#session=${fill.repeat(64)}&network=${network}`;
 
@@ -33,6 +33,20 @@ test('the backend command never prints its session URL: it leaves it in the priv
   assert.deepEqual(await run.exited, { code: 0, signal: null });
   assert.equal(existsSync(file), false, 'the stopped backend removed its launch URL');
   assert.equal((run.output.stdout + run.output.stderr).includes(bearer), false);
+});
+
+test('a backend told to stop removes its launch URL at once, while it still finishes a request', async (t) => {
+  const port = await freePort();
+  const run = backend(t, root(t), { port });
+  const file = join(run.directory, 'testnet.url');
+  await until(() => existsSync(file) && /is listening/.test(run.output.stderr), 'the backend to start');
+  const stalled = await stalledRequest(t, port);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  run.child.kill('SIGTERM');
+  await until(() => !existsSync(file), 'the launch URL to be removed', 3000);
+  assert.equal(run.child.exitCode, null, 'the backend is still finishing the request');
+  stalled.destroy();
+  assert.deepEqual(await run.exited, { code: 0, signal: null });
 });
 
 test('a stopping backend leaves a newer launch URL in place', async (t) => {
