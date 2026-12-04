@@ -1270,8 +1270,10 @@ mod tests {
         );
     }
 
-    /// The spending limit synthesis composes is recognized by its code hash, and code revoked
-    /// under any role is refused by that hash, as recognition and the monitor treat it.
+    /// The spending limit synthesis composes is recognized by its code hash, and revoked code is
+    /// refused by that hash, as recognition and the monitor treat it. The build is registered as
+    /// a policy, so a revocation under any other role misfiles it, and the snapshot carrying one
+    /// is refused before anything is resolved.
     #[test]
     fn synthesis_refuses_a_spending_limit_whose_code_is_revoked_under_any_role() {
         let pinned = ozpb_domain::pinned_upstream::OZ_SPENDING_LIMIT_POLICY_WASM;
@@ -1301,13 +1303,16 @@ mod tests {
             }
         };
         synthesize_policy(&input_under(None), &registry_trust()).unwrap();
-        for kind in ["policy", "account", "verifier", "target_adapter"] {
+        let err = synthesize_policy(&input_under(Some("policy")), &registry_trust()).unwrap_err();
+        assert_eq!(err.code, EC::ERegistryRevoked, "{err}");
+        assert!(
+            err.message.contains("spending limit build withdrawn"),
+            "{err}"
+        );
+        for kind in ["account", "verifier", "target_adapter"] {
             let err = synthesize_policy(&input_under(Some(kind)), &registry_trust()).unwrap_err();
-            assert_eq!(err.code, EC::ERegistryRevoked, "{kind}: {err}");
-            assert!(
-                err.message.contains("spending limit build withdrawn"),
-                "{err}"
-            );
+            assert_eq!(err.code, EC::ERegistrySignature, "{kind}: {err}");
+            assert!(err.message.contains("registered as policy"), "{err}");
         }
     }
 

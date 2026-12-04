@@ -1544,10 +1544,12 @@ mod tests {
         assert_eq!(mislabelled.refusals[0].rule_id, Some(2));
     }
 
-    /// A policy installed on another rule is read through its observed code, and code revoked
-    /// under any role is not recognized there either. The grant here carries only its generated
-    /// policy, so the reviewed build is bound by no binding and only the installed copy on the
-    /// target's owner rule depends on it: readable while unrevoked, refused once revoked.
+    /// A policy installed on another rule is read through its observed code, and revoked code
+    /// is not recognized there either. The grant here carries only its generated policy, so the
+    /// reviewed build is bound by no binding and only the installed copy on the target's owner
+    /// rule depends on it: readable while unrevoked, refused once revoked. That build is
+    /// registered as a policy, so a revocation under any other role misfiles it, and the
+    /// snapshot carrying one is refused before anything is read.
     #[test]
     fn an_installed_policy_whose_code_is_revoked_under_any_role_is_not_recognized() {
         let pinned = ozpb_domain::pinned_upstream::OZ_SPENDING_LIMIT_POLICY_WASM;
@@ -1619,18 +1621,21 @@ mod tests {
             );
             state.next_id = 3;
             state.active_count = 3;
-            check(&request, &observation).unwrap().verdict
+            check(&request, &observation).map(|checked| checked.verdict)
         };
 
-        let unrevoked = verdict_with_revocation(None);
+        let unrevoked = verdict_with_revocation(None).unwrap();
         assert!(unrevoked.refusals.is_empty(), "{:?}", unrevoked.refusals);
         assert_eq!(unrevoked.notes.target_rules.len(), 1);
-        for kind in ["policy", "account", "verifier", "target_adapter"] {
-            let revoked = verdict_with_revocation(Some(kind));
-            assert!(revoked.notes.target_rules.is_empty(), "{kind}");
-            assert_eq!(revoked.refusals.len(), 1, "{kind}: {:?}", revoked.refusals);
-            assert_eq!(revoked.refusals[0].code, FindingCode::DelegateGrantOverlap);
-            assert_eq!(revoked.refusals[0].rule_id, Some(2));
+        let revoked = verdict_with_revocation(Some("policy")).unwrap();
+        assert!(revoked.notes.target_rules.is_empty());
+        assert_eq!(revoked.refusals.len(), 1, "{:?}", revoked.refusals);
+        assert_eq!(revoked.refusals[0].code, FindingCode::DelegateGrantOverlap);
+        assert_eq!(revoked.refusals[0].rule_id, Some(2));
+        for kind in ["account", "verifier", "target_adapter"] {
+            let error = verdict_with_revocation(Some(kind)).unwrap_err();
+            assert_eq!(error.code, EC::ERegistrySignature, "{kind}: {error}");
+            assert!(error.message.contains("registered as policy"), "{error}");
         }
     }
 

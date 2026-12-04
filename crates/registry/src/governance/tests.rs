@@ -223,6 +223,59 @@ fn a_successor_a_consumer_would_refuse_is_never_built() {
     ));
 }
 
+/// A revocation names code under the role it is registered under; filed under another, the role
+/// that resolves the code would pass it over. So it is refused before anyone signs it. Code no
+/// role registers may be revoked under any role, and once revoked under one, it cannot be
+/// registered under another.
+#[test]
+fn a_revocation_must_name_the_role_its_code_is_registered_under() {
+    let v1 = signed_by(&genesis(), &["a", "b"]);
+    let policy = v1.snapshot.policies.keys().next().unwrap().clone();
+    let account = v1.snapshot.accounts.keys().next().unwrap().clone();
+    let verifier = v1.snapshot.verifiers.keys().next().unwrap().clone();
+    let adapter = v1.snapshot.target_adapters.keys().next().unwrap().clone();
+    for (registered, role, kind) in [
+        (&policy, "policy", "account"),
+        (&policy, "policy", "target_adapter"),
+        (&account, "account", "policy"),
+        (&verifier, "verifier", "account"),
+        (&adapter, "target_adapter", "verifier"),
+    ] {
+        let mut misfiled = changes(1_500, 3_000);
+        misfiled
+            .revocations
+            .insert(format!("{kind}/{registered}"), "found faulty".to_string());
+        match successor(roots(), network(), &v1, &misfiled, 1_600) {
+            Err(GovernanceError::Registry(RegistryError::Parse(message))) => assert!(
+                message.contains(&format!("{kind}/{registered}")) && message.contains(role),
+                "{message}"
+            ),
+            other => panic!("{kind}/{registered} registered as {role}: {other:?}"),
+        }
+    }
+    let mut filed = changes(1_500, 3_000);
+    filed
+        .revocations
+        .insert(format!("policy/{policy}"), "found faulty".to_string());
+    filed.revocations.insert(
+        format!("verifier/{}", sha256(b"code no role registers").to_hex()),
+        "withdrawn".to_string(),
+    );
+    assert!(successor(roots(), network(), &v1, &filed, 1_600).is_ok());
+
+    // `chain` revokes `policy/<revoked_hash>` before any role registers it.
+    let v2 = &chain()[1];
+    let mut registering = changes(2_500, 5_000);
+    registering.accounts.insert(
+        revoked_hash().to_hex(),
+        v2.snapshot.accounts.values().next().unwrap().clone(),
+    );
+    assert!(matches!(
+        successor(roots(), network(), v2, &registering, 2_600),
+        Err(GovernanceError::Registry(RegistryError::Parse(_)))
+    ));
+}
+
 #[test]
 fn combine_takes_only_pinned_signers_over_this_root_up_to_the_threshold() {
     let snapshot = genesis();
