@@ -3,7 +3,8 @@
 // serve the page, read the session bearer from the URL and drive the wallet backend with it. Vite binds
 // 127.0.0.1:3000 itself; this plugin binds `[::1]:3000` in the hooks Vite awaits before it listens, once
 // per process (a restart builds the new server in the same process and keeps the address), and hands
-// every connection it accepts to the current server in-process. It prints the launch URL the backend
+// every connection it accepts in-process to the server that last started listening, while it still
+// listens; with none listening, the connection is closed. It prints the launch URL the backend
 // left (#wallet-launch) only while it holds `[::1]` (or the host has no IPv6 loopback) and the server
 // listens on 127.0.0.1:3000. Used by vite.config.ts only.
 import { createServer } from 'node:net';
@@ -58,8 +59,12 @@ async function guard(settings, httpServer, network) {
   if (!httpServer) throw new Error('The Policy Builder page server runs only as Vite\'s own HTTP server, not in middleware mode.');
   const state = hold(settings);
   await state.bound;
-  state.current = { httpServer, network };
-  httpServer.on('listening', () => poll(state));
+  // A restart builds its new server before it closes the old one, and may fail in between: the new server
+  // takes `[::1]` only once it listens.
+  httpServer.on('listening', () => {
+    state.current = { httpServer, network };
+    poll(state);
+  });
 }
 
 /** The process's hold on `[ipv6Host]:port`: bound once, never closed by a restart. */
@@ -82,7 +87,7 @@ function bind(state) {
     // Handed over in the tick it is accepted, before any of its bytes are read.
     const listener = createServer((socket) => {
       const target = state.current?.httpServer;
-      if (target) target.emit('connection', socket); else socket.destroy();
+      if (target?.listening) target.emit('connection', socket); else socket.destroy();
     });
     listener.once('error', (error) => {
       if (NO_IPV6.has(error.code)) { state.held = true; resolveBind(); return; }

@@ -107,7 +107,7 @@ test('a request arriving on [::1] is served by the current Vite server', ipv6, a
   assert.equal(await fetchFrom('127.0.0.1', g.port), 'page localhost:3000');
 });
 
-test('a restart does not bind [::1] again and hands it to the new server', ipv6, async (t) => {
+test('a restart does not bind [::1] again and hands it to the new server once that listens', ipv6, async (t) => {
   const g = await guard(t);
   const first = viteServer(t, 'first');
   await g.plugin.configureServer(first);
@@ -116,12 +116,27 @@ test('a restart does not bind [::1] again and hands it to the new server', ipv6,
   // Vite's restart builds the new server, then closes the old one and listens again.
   const second = viteServer(t, 'second');
   await g.plugin.configureServer(second);
-  assert.equal(await fetchFrom('::1', g.port), 'second localhost:3000');
+  assert.equal(await fetchFrom('::1', g.port), 'first localhost:3000', 'the old server, until the new one listens');
   await close(first.httpServer);
+  await assert.rejects(fetchFrom('::1', g.port), 'while no server listens, a connection is closed');
   await listen(second.httpServer, { host: '127.0.0.1', port: g.port });
   assert.equal(await fetchFrom('::1', g.port), 'second localhost:3000');
   // Still held by this process: nobody else can take it.
   await assert.rejects(listen(createNetServer(), { host: '::1', port: g.port, ipv6Only: true }), { code: 'EADDRINUSE' });
+});
+
+test('a restart that fails before its new server listens leaves [::1] and the launch URL with the old server', ipv6, async (t) => {
+  const g = await guard(t);
+  writeLaunchUrl(g.directory, 'testnet', url());
+  const first = viteServer(t, 'first');
+  await g.plugin.configureServer(first);
+  await listen(first.httpServer, { host: '127.0.0.1', port: g.port });
+  // Vite's restart builds the new server first; a later plugin's hook then fails it, and the old server stays.
+  await g.plugin.configureServer(viteServer(t, 'never listens'));
+  assert.equal(await fetchFrom('::1', g.port), 'first localhost:3000');
+  writeLaunchUrl(g.directory, 'testnet', url('testnet', 'b'));
+  await until(() => g.printed.length === 2, 'the newer URL');
+  assert.deepEqual(g.printed, [url(), url('testnet', 'b')]);
 });
 
 test('the URL is printed once, only after both addresses are held, and a newer one when it appears', ipv6, async (t) => {
@@ -189,11 +204,11 @@ test('a refused launch directory prints no URL and says why once', ipv6, async (
 
 test('a process that takes [::1] before the page server gets no session: the page server refuses and prints nothing', ipv6, async (t) => {
   const g = await guard(t);
-  // The backend has left its launch URL; another local process holds [::1] first and records what reaches it.
+  // The backend has left its launch URL, and another local process holds [::1] first. The bearer is in
+  // the URL's fragment, which a browser does not send: that process gets it only by serving the page of
+  // a URL someone opens, and the URL is opened only once the page server prints it.
   writeLaunchUrl(g.directory, 'testnet', url());
-  const received = [];
-  const shadow = createNetServer((socket) => socket.on('data', (chunk) => received.push(String(chunk))));
-  await listen(shadow, { host: '::1', port: g.port, ipv6Only: true });
+  const shadow = await listen(createNetServer(), { host: '::1', port: g.port, ipv6Only: true });
   t.after(() => close(shadow));
   const server = viteServer(t, 'page');
   await assert.rejects(g.plugin.configureServer(server), /another process holds \[::1\]:\d+/);
@@ -201,5 +216,4 @@ test('a process that takes [::1] before the page server gets no session: the pag
   await listen(server.httpServer, { host: '127.0.0.1', port: g.port });
   await settle();
   assert.deepEqual(g.printed, []);
-  assert.deepEqual(received, []);
 });

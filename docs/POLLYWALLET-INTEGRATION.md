@@ -82,7 +82,8 @@ and rejects the numeric IP as a relying-party domain.
 A browser resolves `localhost` to `[::1]` too and tries it first, so both page servers also hold
 `[::1]:3000`: a plugin registered first in `vite.config.ts`
 (`src/policy-builder/client/loopback-guard.mjs`) binds it before Vite listens, once per process (a
-restart keeps it), and hands each connection to the running server. The backend never prints its
+restart keeps it), and hands each connection to the server that is listening: in a restart, the new
+one once it listens, and the old one still if the restart fails. The backend never prints its
 session launch URL. It writes it, mode `0600`, to `.ozpb-wallet-launch/<network>.url` in the
 operator's home directory (the directory `0700`; a directory or file that is a symbolic link,
 another user's, open to group or others, or under a directory another user can write is refused)
