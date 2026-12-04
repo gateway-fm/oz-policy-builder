@@ -184,8 +184,10 @@ fn derive_account_record(
                 EC::EIncompatibleAccount,
                 format!(
                     "the recordings observed no Wasm code hash for {selected_authorizer}, so \
-                 what it runs is unknown and no registry entry can recognise it: pass \
-                 `account` explicitly if you have the observation"
+                 what it runs is unknown and no registry entry can recognise it. Recording the \
+                 call through RPC, by hash or by simulation, observes it; an imported recording \
+                 never carries the observation, and an `account` record is checked against it \
+                 rather than standing in for it"
                 ),
             )
         })?;
@@ -1767,6 +1769,10 @@ mod tests {
         /// A named account whose code the recordings never observed is an incompatibility, not
         /// a missing authorizer — the distinction `SynthesizeInput::account` documents, and the
         /// code the explicit path already returns for the same question.
+        ///
+        /// The message says where the observation comes from and offers no way around it: an
+        /// explicit `account` record is checked against the observation, so suggesting one
+        /// sends the caller to a second refusal.
         #[test]
         fn a_named_account_with_no_observed_code_is_incompatible() {
             let rec = record_snapshot(&executed_snapshot(), RecordOptions::default()).unwrap();
@@ -1775,6 +1781,17 @@ mod tests {
             bundle.contract_executables.clear();
             let err = derive_account_record(&[bundle], &named).unwrap_err();
             assert_eq!(err.code, EC::EIncompatibleAccount);
+            assert!(
+                !err.message.contains("pass `account`"),
+                "an account record cannot replace the observation: {}",
+                err.message
+            );
+            assert!(
+                err.message.contains("by hash or by simulation")
+                    && err.message.contains("imported recording"),
+                "the message must say which recordings observe the code: {}",
+                err.message
+            );
         }
 
         /// Anyone can attach an authorization entry for someone else's account to their own

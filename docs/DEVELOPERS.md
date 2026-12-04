@@ -99,6 +99,17 @@ for `simulated_success`, and the MCP tool returns them as results. A script must
 
 ### CLI
 
+Step 1 records through an RPC endpoint because synthesis needs more than the transaction: in
+every recording the account authorized, the account's code as the recorder read it from the
+ledger. Synthesis is pure and makes no network read of its own, so it refuses a recording
+without that observation. `ozpb import --bundle bundle.json` records a raw-XDR evidence bundle
+without the network, for a transaction past RPC retention, and its recording can be read, but
+synthesis refuses it with `E_INCOMPATIBLE_ACCOUNT` (`no recorder-observed executable for the
+selected smart account`), the committed `docs/examples/import-bundle.json` included. The import
+format has no field for the observation, so an import never carries one, and the `--account`
+file cannot stand in for it: synthesis checks that file's code hash against the observation.
+For a transaction past retention, simulate an unsigned envelope of the same call instead.
+
 ```bash
 cargo build -p ozpb-cli          # produces target/debug/ozpb
 
@@ -111,10 +122,10 @@ ozpb record --tx-hash <hash> --rpc-url https://rpc.testnet.stellar.gateway.fm \
 ozpb simulate --envelope-file unsigned.xdr.base64 \
   --rpc-url https://rpc.testnet.stellar.gateway.fm \
   --network "Test SDF Network ; September 2015" > rec.json
-# …or offline from a raw evidence bundle:
-ozpb import --bundle bundle.json > rec.json
 
-# 2. synthesize a minimum-permission PolicySpec (needs your decisions: who/how-long/…)
+# 2. synthesize a minimum-permission PolicySpec (needs your decisions: who/how-long/…). A
+# spending limit in the decisions also needs `--spending-limit-capability pinned`, the opt-in
+# that composes the pinned reviewed spending-limit policy.
 export OZPB_REGISTRY_MIN_VERSION=<persisted-anti-rollback-floor>
 ozpb synthesize --bundle rec.json --selected-authorizer <C…> \
   --account account.json --signed-registry registry.signed.json \

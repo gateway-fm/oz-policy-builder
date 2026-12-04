@@ -514,13 +514,17 @@ impl PolicyBuilderServer {
 
     /// Import a raw-XDR evidence bundle (offline) into a RecordingBundle. PURE. For
     /// transactions outside RPC retention; `self_supplied` trust at most — `incomplete`
-    /// without the transaction result XDR.
+    /// without the transaction result XDR. Synthesis refuses the recording either way: the
+    /// format has no field for the account-code observation an RPC recording makes.
     #[tool(
         name = "import_recording",
         description = "Record from a self-contained raw-XDR evidence bundle (offline). \
                        Pure; carries self_supplied trust (internally consistent but not \
                        network-verified) when the transaction result XDR is supplied and \
-                       agrees with the claimed outcome, incomplete without it."
+                       agrees with the claimed outcome, incomplete without it. Synthesis \
+                       refuses the recording either way (E_INCOMPATIBLE_ACCOUNT): it needs \
+                       the account's code as record_transaction or record_simulation reads \
+                       it from the ledger, and an import cannot carry that observation."
     )]
     async fn import_recording(
         &self,

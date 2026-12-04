@@ -13,8 +13,10 @@ The result remains an endpoint or importer assertion: internal consistency is no
 that the result belongs to a transaction included in a particular ledger.
 
 An executed import without a transaction result remains viewable as `incomplete` evidence.
-Changing its trust label cannot make it eligible for synthesis. Simulations cannot carry
-transaction-result or result-meta XDR.
+Changing its trust label cannot make it eligible for synthesis. No import is eligible, with or
+without its result: synthesis needs the authorizing account's code as an RPC recording reads it
+from the ledger, and the import format has no field for that observation. Simulations cannot
+carry transaction-result or result-meta XDR.
 
 Simulation state changes preserve their exact key and before/after XDR. Both admission and
 verification decode these values, check that their keys agree and their presence matches the

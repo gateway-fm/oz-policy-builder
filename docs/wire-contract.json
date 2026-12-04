@@ -4016,7 +4016,7 @@
       }
     },
     {
-      "description": "Record from a self-contained raw-XDR evidence bundle (offline). Pure; carries self_supplied trust (internally consistent but not network-verified) when the transaction result XDR is supplied and agrees with the claimed outcome, incomplete without it.",
+      "description": "Record from a self-contained raw-XDR evidence bundle (offline). Pure; carries self_supplied trust (internally consistent but not network-verified) when the transaction result XDR is supplied and agrees with the claimed outcome, incomplete without it. Synthesis refuses the recording either way (E_INCOMPATIBLE_ACCOUNT): it needs the account's code as record_transaction or record_simulation reads it from the ledger, and an import cannot carry that observation.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -4054,7 +4054,7 @@
           },
           "result_xdr_base64": {
             "default": null,
-            "description": "Raw `TransactionResult` XDR; checked against `successful` when recording. Without\nit the import is labeled `incomplete` and cannot drive synthesis.",
+            "description": "Raw `TransactionResult` XDR; checked against `successful` when recording. Without\nit the import is labeled `incomplete`.",
             "type": [
               "string",
               "null"

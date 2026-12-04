@@ -398,7 +398,7 @@ pub struct ImportRecordingInput {
     #[serde(default)]
     pub result_meta_xdr_base64: Option<String>,
     /// Raw `TransactionResult` XDR; checked against `successful` when recording. Without
-    /// it the import is labeled `incomplete` and cannot drive synthesis.
+    /// it the import is labeled `incomplete`.
     #[serde(default)]
     pub result_xdr_base64: Option<String>,
     #[serde(default)]

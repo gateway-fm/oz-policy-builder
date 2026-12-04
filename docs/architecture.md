@@ -27,9 +27,11 @@ which is too high a bar for most developers and impossible for end users. The re
 delegation infrastructure exists but goes unused.
 
 This toolkit closes that gap with a **record-and-generate** workflow. A user (or an AI agent)
-points at a transaction they *already performed* — on-chain by hash, locally simulated, or
-imported as a raw evidence bundle — and the toolkit synthesizes a context rule plus a
-**small, validated composition of policies**. The guarantee is stated precisely:
+points at a transaction they *already performed* — on-chain by hash or locally simulated, both
+recorded through an RPC endpoint that also reads the authorizing account's code — and the
+toolkit synthesizes a context rule plus a **small, validated composition of policies**. A raw
+evidence bundle imports without the network but carries no such observation, so synthesis
+refuses it. The guarantee is stated precisely:
 **exact-by-default synthesis** (every observed argument constrained to exactly what was
 observed), followed by **exact conformance to the canonical PolicySpec** containing every
 explicit user widening and adapter-derived constraint — the **authorization-minimal** grant

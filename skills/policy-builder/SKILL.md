@@ -25,14 +25,17 @@ conversation's language, keep the card labels below in English and ask for the w
 
 Ask for one of these inputs: a recent executed transaction hash, an unsigned transaction
 envelope to simulate (before any authorization entry: one that already carries entries is
-refused), a raw-XDR evidence document, or an existing `RecordingBundle`.
-Use `record_transaction` for a hash and `record_simulation` for an envelope. Use
-`import_recording` only for the raw-XDR document; its input requires
-`network_passphrase`, `envelope_xdr_base64`, and `successful`, with optional result XDR,
-result metadata, ledger, and timestamp. If the user already has a `RecordOutput.bundle` or
-`RecordingBundle`, put that bundle directly in `SynthesizeInput.bundles`; do not import it
-again. Synthesis verifies the bundle's internal consistency and lowers any claimed RPC
-trust to `self_supplied`. The recording tools read through the RPC source the server's
+refused), or an existing `RecordingBundle` from those tools.
+Use `record_transaction` for a hash and `record_simulation` for an envelope; both read the
+account's code from the ledger, which synthesis needs. A raw-XDR evidence document goes to
+`import_recording`, whose input requires `network_passphrase`, `envelope_xdr_base64`, and
+`successful`, with optional result XDR, result metadata, ledger, and timestamp. Its recording
+can be shown to the user, but it carries no observation of the account's code, so synthesis
+refuses it with `E_INCOMPATIBLE_ACCOUNT`; for a transaction past retention, ask for an
+unsigned envelope of the same call to simulate. If the user already has a
+`RecordOutput.bundle` or `RecordingBundle`, put that bundle directly in
+`SynthesizeInput.bundles`; do not import it again. Synthesis verifies the bundle's internal
+consistency and lowers any claimed RPC trust to `self_supplied`. The recording tools read through the RPC source the server's
 operator configured: with neither `rpc_source` nor `rpc_url` they use it (the development
 server's only source is `testnet`), so do not ask the user for an endpoint or a network. If
 the server configures several sources, its refusal lists them; ask which one. Pass `rpc_url`,
@@ -40,8 +43,7 @@ with its `network_passphrase`, only when the user asks for another endpoint, and
 a trust root on the user's behalf. A simulation is proposed
 behavior, not an executed transaction. A raw-XDR import with result XDR can be labeled
 `self_supplied` when the result agrees with the claimed outcome; without result XDR it is
-`incomplete` and cannot drive synthesis. Treat a server refusal as a refusal and explain
-what evidence is missing.
+`incomplete`. Treat a server refusal as a refusal and explain what evidence is missing.
 
 A grant that may be handed to the user's wallet must come from `record_transaction` on the
 wallet account's confirmed transaction: the wallet records it again by that hash, and RPC

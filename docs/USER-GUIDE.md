@@ -15,13 +15,18 @@ The authorizer has to be a recognized OpenZeppelin smart account — the 0.7.3 e
 wallet creates — not an ordinary `G…` account.
 
 - **Skill:** run `/oz-policy-builder:policy-builder` and give it a transaction hash
-  (`record_transaction`), an unsigned envelope (`record_simulation`) or a raw-XDR evidence document
-  (`import_recording`). The hash must be recent: RPC retention keeps a transaction for a few days,
-  and an expired one is `E_RETENTION_EXPIRED`.
-- **CLI:** `ozpb record --tx-hash …`, `ozpb simulate --envelope-file …` or `ozpb import --bundle …`
+  (`record_transaction`) or an unsigned envelope (`record_simulation`). The hash must be recent:
+  RPC retention keeps a transaction for a few days, and an expired one is `E_RETENTION_EXPIRED`.
+- **CLI:** `ozpb record --tx-hash …` or `ozpb simulate --envelope-file …`
   ([developer guide §1](DEVELOPERS.md#cli)).
 - **Wallet:** create the account with a passkey, approve its fixed sample transfer, and record it
   ([review and consent](POLLYWALLET-INTEGRATION.md#review-and-consent)).
+
+Each of these reads the account's code from the ledger along with the transaction, and the grant
+needs that observation. A raw-XDR evidence document (`import_recording`, `ozpb import --bundle …`)
+records without the network and can be read, but it cannot carry the observation, so synthesis
+refuses it with `E_INCOMPATIBLE_ACCOUNT`. For a transaction past retention, simulate an unsigned
+envelope of the same call.
 
 A grant you mean to install through the wallet must be recorded by hash from the wallet account's
 confirmed transaction: the wallet records it again itself. A simulation is proposed behaviour, not
