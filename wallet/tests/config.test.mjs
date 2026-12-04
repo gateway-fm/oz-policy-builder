@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { StrKey } from '@stellar/stellar-sdk';
+import { Keypair, StrKey } from '@stellar/stellar-sdk';
 import { loadWalletConfig, snapshotWalletPrograms } from '../server/config.mjs';
 import { createWalletRuntime } from '../server/main.mjs';
 import { WALLET_NETWORKS } from '../shared/networks.mjs';
@@ -52,10 +52,39 @@ test('a configured program must have protected ancestors even when its own mode 
   writeFileSync(program, '', { mode: 0o700 });
   for (const field of ['executable', 'stellarBinary', 'nativeExecutable']) {
     save({ ...value, [field]: program });
-    assert.throws(() => loadWalletConfig(path), /invalid wallet operator configuration/);
+    assert.throws(() => loadWalletConfig(path), (error) => error.startup
+      === `The directory ${shared} above ${program} can be written by its group or by other users (mode 0777). ${REMEDY}`);
   }
   chmodSync(shared, 0o700);
   assert.equal(loadWalletConfig(path).nativeExecutable, program);
+});
+
+const REMEDY = 'Name a canonical path below directories that belong to you or root and deny group and other writes: for a shared '
+  + 'package-manager directory, a private copy under your home directory.';
+
+test('a refused path names the directory or link that refused it, and the private copy that fixes it', (t) => {
+  const { root, path, value, save } = fixture(t);
+  // As a package manager's group-writable prefix (Homebrew's is 0775): a program, a key file and the work root below it.
+  const shared = join(root, 'prefix');
+  mkdirSync(shared, { mode: 0o700 });
+  chmodSync(shared, 0o775);
+  const program = join(shared, 'stellar');
+  writeFileSync(program, '', { mode: 0o700 });
+  const key = join(shared, 'payer.key');
+  writeFileSync(key, `${Keypair.random().secret()}\n`, { mode: 0o600 });
+  const work = join(shared, 'work');
+  mkdirSync(work, { mode: 0o700 });
+  for (const [change, refused] of [[{ stellarBinary: program }, program], [{ feePayerKeyPath: key }, key], [{ workRoot: work }, work]]) {
+    save({ ...value, ...change });
+    assert.throws(() => loadWalletConfig(path), (error) => error.message === 'wallet path refused' && error.startup
+      === `The directory ${shared} above ${refused} can be written by its group or by other users (mode 0775). ${REMEDY}`, refused);
+  }
+  // As the package manager's `bin` entry: a link to the installed program.
+  const link = join(root, 'stellar-link');
+  symlinkSync(value.executable, link);
+  save({ ...value, stellarBinary: link });
+  assert.throws(() => loadWalletConfig(path), (error) => error.startup
+    === `${link} is not a canonical path: it resolves to ${value.executable}. ${REMEDY}`);
 });
 
 test('a session keeps the verified bytes of all configured programs across an operator upgrade', (t) => {
@@ -120,7 +149,8 @@ for (const invalid of ['unknown field', 'environment', 'http rpc', 'rpc secret',
     if (invalid === 'oversized registry') writeFileSync(value.registrySnapshotPath, ' '.repeat(2 * 1024 * 1024 + 1));
     save();
     if (invalid === 'oversized config') writeFileSync(path, ' '.repeat(16 * 1024 + 1));
-    assert.throws(() => loadWalletConfig(path), /^Error: invalid wallet operator configuration$/);
+    if (invalid.startsWith('symlink')) assert.throws(() => loadWalletConfig(path), (error) => /is not a canonical path/.test(error.startup));
+    else assert.throws(() => loadWalletConfig(path), /^Error: invalid wallet operator configuration$/);
   });
 }
 

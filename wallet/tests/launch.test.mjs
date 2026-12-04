@@ -140,7 +140,8 @@ test('a launch directory or file another user could read, write or replace is re
   const shared = join(base, 'shared');
   mkdirSync(shared, { mode: 0o700 });
   chmodSync(shared, 0o777);
-  both(join(shared, 'launch'), /directory above the launch directory .* can be written by another user/);
+  both(join(shared, 'launch'), (error) => error.message === `The directory ${shared} above ${join(shared, 'launch')} can be written by its `
+    + 'group or by other users (mode 0777). Every directory above the launch directory must belong to you or root and deny group and other writes.');
   // The file: group or other access, a symbolic link, or another user's file.
   const directory = join(base, 'launch');
   writeLaunchUrl(directory, 'testnet', url());

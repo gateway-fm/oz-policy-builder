@@ -36,13 +36,16 @@ function privateEntry(stat, path, kind) {
   return stat;
 }
 
-/** The directories above `directory` (refused if another user can write one); a missing one throws ENOENT. */
+/**
+ * The directories above `directory`, refused by name if another user can write one; an error reading
+ * one (ENOENT for a missing one) is thrown as it is.
+ */
 function trustedParents(directory) {
   if (typeof process.getuid !== 'function' || typeof directory !== 'string' || !isAbsolute(directory)
     || normalize(directory) !== directory) refuse('The launch directory must be an absolute, normalized path.');
   try { checkParents(directory); } catch (error) {
-    if (error?.code === 'ENOENT') throw error;
-    refuse(`A directory above the launch directory ${directory} can be written by another user.`);
+    if (typeof error?.directory !== 'string') throw error;
+    refuse(`${error.message} Every directory above the launch directory must belong to you or root and deny group and other writes.`);
   }
 }
 
