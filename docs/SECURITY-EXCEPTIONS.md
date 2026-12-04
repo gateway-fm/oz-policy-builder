@@ -98,6 +98,17 @@ continued bounded risk acceptance, not remediation; the maintainer approving thi
 accepts it, and [issue #94](https://github.com/gateway-fm/oz-policy-builder/issues/94)
 stays open until the exception can be removed.
 
+## Dependency inventory reassessment (3 December 2026)
+
+The lock inventories for contracts and native execution were recalculated after the
+Dalek updates. In contracts, the additional Dalek major version qualifies existing
+lockfile references with version numbers. The resolved dependencies and checksums of
+the reviewed packages and their direct callers are identical. In native execution,
+the only resolved edge change in that inventory is `soroban-env-host` 30.0.0 moving
+its direct `curve25519-dalek` dependency from 5.0.0 to 5.1.0. The host package and
+the affected ECDSA and elliptic-curve package versions and checksums are identical.
+The scope, owner and **11 December 2026 expiry** still apply to this acceptance.
+
 ## Limits and removal
 
 This review does not prove constant-time execution, exclude disclosure of confidential
