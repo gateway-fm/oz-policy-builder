@@ -93,6 +93,32 @@ const MAX_HTTP_RESPONSE_BYTES: usize = 24 * 1024 * 1024;
 /// How much of a non-JSON-RPC error body an error message may quote.
 #[cfg(feature = "http")]
 const MAX_ERROR_BODY_EXCERPT_BYTES: usize = 200;
+/// How much endpoint or chain text an error quotes: enough to say what answered and what it
+/// said, not a page.
+const MAX_QUOTED_TEXT_BYTES: usize = 200;
+
+/// Endpoint or chain text as an error quotes it: at most [`MAX_QUOTED_TEXT_BYTES`] bytes, cut at
+/// a character boundary and marked `…` where cut, with every control character escaped, so a
+/// reply can neither flood whoever reads the error nor drive their terminal. A hosted server
+/// withholds such text altogether; this is what a local CLI or stdio caller reads.
+pub fn quoted_text(text: &str) -> String {
+    let mut quoted = String::new();
+    let mut piece = String::new();
+    for character in text.chars() {
+        piece.clear();
+        if character.is_control() {
+            piece.extend(character.escape_default());
+        } else {
+            piece.push(character);
+        }
+        if quoted.len() + piece.len() > MAX_QUOTED_TEXT_BYTES {
+            quoted.push('…');
+            break;
+        }
+        quoted.push_str(&piece);
+    }
+    quoted
+}
 /// The official `getLedgerEntries` maximum for its `keys` array. Not our budget to choose: the
 /// endpoint refuses a longer array, and recorder-core admits more executable observations than
 /// this (its bound is one per contract an authorization can reach), so the requests are batched
@@ -408,11 +434,11 @@ fn body_excerpt(body: &[u8]) -> String {
         Ok(text) => text,
         Err(error) => std::str::from_utf8(&head[..error.valid_up_to()]).unwrap_or_default(),
     };
-    let trimmed = text.trim();
-    if body.len() > head.len() {
-        format!("{trimmed}…")
+    let excerpt = quoted_text(text.trim());
+    if body.len() > head.len() && !excerpt.ends_with('…') {
+        format!("{excerpt}…")
     } else {
-        trimmed.to_string()
+        excerpt
     }
 }
 
@@ -446,7 +472,8 @@ fn jsonrpc_result(response: &serde_json::Value) -> Result<serde_json::Value, Rpc
         id.as_u64() == Some(JSONRPC_REQUEST_ID) || (error.is_some() && id.is_null());
     if !answers_this_request {
         return Err(RpcError::Malformed(format!(
-            "response id {id} does not match request id {JSONRPC_REQUEST_ID}"
+            "response id {} does not match request id {JSONRPC_REQUEST_ID}",
+            quoted_text(&id.to_string())
         )));
     }
     match (response.get("result"), error) {
@@ -462,19 +489,20 @@ fn jsonrpc_result(response: &serde_json::Value) -> Result<serde_json::Value, Rpc
 }
 
 /// A JSON-RPC error object as its code and message, so a caller reads what happened instead of
-/// re-parsing a blob of JSON. Anything not shaped like the documented object is kept verbatim
-/// rather than described as something it is not.
+/// re-parsing a blob of JSON. Anything not shaped like the documented object is kept as it came
+/// rather than described as something it is not. Either way it is the endpoint's text, quoted
+/// as [`quoted_text`] quotes it.
 #[cfg(feature = "http")]
 fn describe_jsonrpc_error(error: &serde_json::Value) -> String {
     let code = error.get("code").and_then(serde_json::Value::as_i64);
     let message = error.get("message").and_then(|value| value.as_str());
-    match (code, message) {
+    quoted_text(&match (code, message) {
         (Some(code), Some(message)) => match error.get("data") {
             Some(data) => format!("code {code}: {message} ({data})"),
             None => format!("code {code}: {message}"),
         },
         _ => error.to_string(),
-    }
+    })
 }
 
 /// Fetch an executed transaction by hash and build a snapshot (`rpc_reported`).
@@ -507,7 +535,12 @@ fn parse_get_transaction(
     match status.as_str() {
         "NOT_FOUND" => return Err(RpcError::NotFound(tx_hash.to_string())),
         "SUCCESS" | "FAILED" => {}
-        other => return Err(RpcError::Rpc(format!("unexpected tx status: {other}"))),
+        other => {
+            return Err(RpcError::Rpc(format!(
+                "unexpected tx status: {}",
+                quoted_text(other)
+            )))
+        }
     }
     let returned_hash = str_field(result, "txHash")?;
     let returned_hash = ozpb_domain::Hash32::from_hex(&returned_hash)
@@ -944,7 +977,8 @@ fn instance_executable(
             return Err(RpcError::ExternalRefExecutable {
                 contract: address.to_string(),
                 owner: r.executable_owner.to_string(),
-                tag: r.tag.to_string(),
+                // Anyone can deploy a contract with any tag, as long as a ledger entry allows.
+                tag: quoted_text(&r.tag.to_string()),
             });
         }
     })
@@ -956,7 +990,7 @@ fn parse_simulate(
     result: &serde_json::Value,
 ) -> Result<EvidenceSnapshot, RpcError> {
     if let Some(err) = result.get("error").and_then(|v| v.as_str()) {
-        return Err(RpcError::Rpc(err.to_string()));
+        return Err(RpcError::Rpc(quoted_text(err)));
     }
     let auth_entries = result
         .get("results")
@@ -1018,7 +1052,8 @@ fn parse_simulation_state_change(
         "restored" => StateChangeKind::Restored,
         other => {
             return Err(RpcError::Malformed(format!(
-                "stateChanges[{index}].type '{other}' is unsupported"
+                "stateChanges[{index}].type '{}' is unsupported",
+                quoted_text(other)
             )))
         }
     };
@@ -1063,7 +1098,7 @@ fn verify_network<T: RpcTransport>(
     if actual != expected_passphrase {
         return Err(RpcError::NetworkMismatch {
             expected: expected_passphrase.to_string(),
-            actual,
+            actual: quoted_text(&actual),
         });
     }
     // The same response carries the protocol the endpoint is on, and this build decodes one
@@ -2948,6 +2983,73 @@ mod tests {
                 assert_eq!(tag, "v1", "the refusal carries the tag it saw");
             }
             other => panic!("expected ExternalRefExecutable, got {other:?}"),
+        }
+
+        // The tag is whatever its deployer wrote, as long as the ledger entry allows: the
+        // refusal quotes it bounded, with no control character left in it.
+        let long_tag = "\u{1b}]0;owned\u{7}".repeat(1_000);
+        let (result, requested) = entry(ContractExecutable::ExternalRef(
+            stellar_xdr::ContractExecutableExternalRef {
+                executable_owner: fx::token_sc(),
+                tag: stellar_xdr::ScString(long_tag.try_into().expect("a tag under the XDR bound")),
+            },
+        ));
+        match parse_contract_executables(&result, &requested) {
+            Err(RpcError::ExternalRefExecutable { tag, .. }) => {
+                assert!(
+                    tag.len() <= MAX_QUOTED_TEXT_BYTES + '…'.len_utf8(),
+                    "the tag is quoted bounded: {} bytes",
+                    tag.len()
+                );
+                assert!(!tag.chars().any(char::is_control), "{tag:?}");
+            }
+            other => panic!("expected ExternalRefExecutable, got {other:?}"),
+        }
+    }
+
+    /// Endpoint or chain text in an error is quoted: whole up to the bound, and past it cut at
+    /// a character boundary, never inside a character or an escape, and marked where cut.
+    /// Control characters are escaped, and an escape counts toward the bound as it is written.
+    #[test]
+    fn quoted_endpoint_text_is_bounded_cut_whole_and_escaped() {
+        let bound = MAX_QUOTED_TEXT_BYTES;
+        for length in [bound - 1, bound] {
+            assert_eq!(quoted_text(&"x".repeat(length)), "x".repeat(length));
+        }
+        assert_eq!(
+            quoted_text(&"x".repeat(bound + 1)),
+            format!("{}…", "x".repeat(bound))
+        );
+        // 'é' is two bytes: ending at the bound it stays, ending one past it it goes whole.
+        let fits = "x".repeat(bound - 2);
+        assert_eq!(quoted_text(&format!("{fits}é")), format!("{fits}é"));
+        let over = "x".repeat(bound - 1);
+        assert_eq!(quoted_text(&format!("{over}é")), format!("{over}…"));
+        assert_eq!(quoted_text("\u{1b}[2J\u{7}é"), "\\u{1b}[2J\\u{7}é");
+        // `\u{1b}` is six bytes written out: 33 fit in 200, the 34th would not.
+        assert_eq!(
+            quoted_text(&"\u{1b}".repeat(bound)),
+            format!("{}…", "\\u{1b}".repeat(bound / 6))
+        );
+    }
+
+    /// The strings a reply names its own status or state-change kind with, and the error text
+    /// of a simulation, reach the error quoted as [`quoted_text`] quotes them.
+    #[test]
+    fn endpoint_strings_in_parse_errors_are_quoted() {
+        let flood = "\u{1b}]0;owned\u{7}".repeat(1_000);
+        let (envelope, _) = fixture_envelope_and_meta();
+        let mut change = valid_state_change();
+        change["type"] = json!(flood);
+        let errors = [
+            parse_get_transaction(NET, &"0".repeat(64), &json!({ "status": flood })).unwrap_err(),
+            parse_simulate(NET, &envelope, &simulation_response(json!([change]))).unwrap_err(),
+            parse_simulate(NET, &envelope, &json!({ "error": flood })).unwrap_err(),
+        ];
+        for error in errors {
+            let text = error.to_string();
+            assert!(text.len() <= 300, "{} bytes", text.len());
+            assert!(!text.chars().any(char::is_control), "{text:?}");
         }
     }
 

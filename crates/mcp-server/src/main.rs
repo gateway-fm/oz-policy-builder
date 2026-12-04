@@ -932,6 +932,49 @@ pub(crate) mod tests {
         }
     }
 
+    /// From a local CLI or stdio server an endpoint's words do reach the caller, but no more of
+    /// them than say what it answered: endpoint and chain text is cut to about 200 bytes with
+    /// its control characters escaped, so a reply can neither flood the agent's context nor
+    /// drive a terminal. Checked on the raw error, as the CLI prints it, and on the verbatim
+    /// tool error; the hosted wire keeps carrying only the category (above).
+    #[test]
+    fn verbatim_rpc_errors_quote_endpoint_text_bounded_and_escaped() {
+        // About 10 KiB: a terminal escape, then a window-title escape over and over.
+        let flood = format!("\u{1b}[2J{}", "\u{1b}]0;owned\u{7}".repeat(1_000));
+        let answers = [
+            (
+                200,
+                serde_json::json!({"jsonrpc":"2.0","id":1,
+                    "error":{"code":-32000,"message":flood,"data":{"detail":flood}}}),
+            ),
+            (
+                200,
+                serde_json::json!({"jsonrpc":"2.0","id":flood,"result":{}}),
+            ),
+            (
+                200,
+                serde_json::json!({"jsonrpc":"2.0","id":1,
+                    "result":{"passphrase":flood,"protocolVersion":23}}),
+            ),
+        ]
+        .map(|(status, body)| (status, body.to_string()))
+        .into_iter()
+        .chain([(502, format!("<html>{flood}</html>"))]);
+        for (status, body) in answers {
+            for (read, run) in hosted_reads() {
+                let (url, server) = answering_once(status, body.clone());
+                let raw = run(&ozpb_source_rpc::HttpTransport::new(url));
+                server.join().unwrap();
+                let printed = raw.to_string();
+                let verbatim = rpc_tool_err(raw, RpcErrorText::Verbatim).message;
+                for text in [printed, verbatim] {
+                    assert!(text.len() <= 400, "{read}: {} bytes", text.len());
+                    assert!(!text.chars().any(char::is_control), "{read}: {text:?}");
+                }
+            }
+        }
+    }
+
     /// The structured code of a refused tool call.
     pub(crate) fn refusal_code<T>(result: Result<T, CallToolResult>) -> String {
         let Err(error) = result else {
