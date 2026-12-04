@@ -653,11 +653,17 @@ ci-step  .github/workflows/self-hosted.yml  python3 scripts/test-worker-containm
 
 ## G13. Publication split
 
-This repository is the public tree, kept apart from the confidential source; the allowlist gate
-scans the committed tree for the shapes confidential material takes, and its negative test plants
-sentinels and requires the gate to refuse each one. Both run on every pull request. The
-byte-for-byte comparison with the private documents runs only where they are present, from the
-pre-push hook, not in CI.
+This repository is the public tree, kept apart from the confidential source. On every pull
+request the allowlist gate scans every blob in the tested commit's history, binary files
+included, for the shapes confidential material takes, and its negative test plants sentinels and
+requires the gate to refuse each one. The history scan refuses to run in a shallow clone, whose
+history is cut short. The byte-for-byte comparison with the private documents runs only where
+they are present, from the pre-push hook, not in CI: the private root's top-level files by name,
+content and citation; the files below them by content, outside hidden directories,
+`node_modules` and `target`; and, for each checkout of another repository under the root, the
+files it tracks at HEAD by content. Checkouts of this repository (its worktrees, or a clone whose
+origin names it) are not compared. A matching blob already reachable from `origin/main`, or
+listed in the private root's allow list, is not refused.
 
 ```gate-evidence G13
 ci-step  .github/workflows/ci.yml  bash scripts/check-publication-allowlist.sh

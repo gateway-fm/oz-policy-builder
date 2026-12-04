@@ -339,13 +339,19 @@ jobs:
     name: publication allowlist (no confidential material leaks)
     runs-on: ubuntu-latest
     steps:
+      # The whole history, because pushing a branch publishes every blob in it: a figure added
+      # in one commit and removed in the next leaves a clean tree and is public all the same.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       # Architecture §6.5: the public repo is produced from an allowlist. Two steps, because
-      # this one only ever sees a tree with nothing planted in it — it says the current tree is
-      # clean, which is necessary but is not the negative test §6.5 promises.
+      # this one only ever sees a history with nothing planted in it — it says the history is
+      # clean, which is necessary but is not the negative test §6.5 promises. It scans every
+      # blob reachable from the tested commit, binary ones included, about two seconds.
       - name: forbidden-content scan
+        env:
+          OZPB_PUBLICATION_SCAN: history
         run: bash scripts/check-publication-allowlist.sh
       # The negative test itself: sentinels are planted into a scratch tree and the gate must
       # refuse each one. It needs no private root, so it means the same thing here as on a

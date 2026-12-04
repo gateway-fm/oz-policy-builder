@@ -1511,9 +1511,15 @@ not** — they can encode private, never-submitted intentions. Controls:
 - **Structural public/private split — a Phase 0 precondition, not a future CI rule.**
   Confidential program material and private traceability live in a separate private root
   from day one; public repositories and build contexts are *produced from* an explicit
-  allowlist (the default publication path contains only allowlisted files); CI verifies the
-  negative case — a planted sentinel file/fingerprint must fail publication — and scans
-  commit history, archives, images, fixtures, prompts, logs, and generated docs. No public
+  allowlist (the default publication path contains only allowlisted files). The publication
+  gate (`scripts/check-publication-allowlist.sh`) is the negative check. In CI it scans every
+  blob in the tested commit's history, binary files as raw bytes, for the shapes confidential
+  figures take, and a planted sentinel file and fingerprint must fail it; it refuses that scan
+  in a shallow clone. Where the private root is present, the pre-push hook also compares each
+  pushed commit with it: top-level documents by name, content and citation, the files below
+  them by content, and the files that checkouts of other repositories there track at HEAD by
+  content, except blobs already on `main` or declared in a private allow list. It does not
+  unpack archives, and it does not scan container images, hosted prompts or logs. No public
   repo, hosted prompt, or release artifact is created before this boundary exists.
 
 ---
