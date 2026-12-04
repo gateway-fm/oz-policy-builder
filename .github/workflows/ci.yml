@@ -407,6 +407,8 @@ jobs:
       # No toolchain, about a second.
       - name: release dispatch selection regressions
         run: python3 scripts/test-require-release-checks.py
+      - name: release verification compiles nothing and holds no token it does not use
+        run: python3 scripts/test-workflows.py
       - name: release-artifacts self-tests
         run: python3 scripts/test-release-artifacts.py
 

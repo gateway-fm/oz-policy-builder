@@ -26,11 +26,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Verification compiles nothing. A build script runs as its job and can append to $GITHUB_PATH
+  # or $GITHUB_ENV, which changes what that job's later steps run, `gh` included. So the token
+  # goes only to the steps that call `gh`, and the dependency check, which compiles cargo-deny,
+  # has a job of its own with no token (scripts/test-workflows.py holds both).
   verify-release:
     name: verify exact-revision CI and released binaries
     if: github.event_name == 'release'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     outputs:
       attempt: ${{ steps.verified.outputs.attempt }}
     permissions:
@@ -38,19 +42,18 @@ jobs:
       attestations: read
       contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: require successful explicitly dispatched runs for this exact source
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/require-release-checks.sh
-      - name: check tagged dependencies against current advisory and registry data
-        run: |
-          cargo install cargo-deny --locked --version 0.20.2
-          bash scripts/check-licenses.sh
       - name: verify all expected files and their release attestations against the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           revision=$(git rev-parse --verify 'HEAD^{commit}')
@@ -69,9 +72,30 @@ jobs:
         id: verified
         run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
+  supply-chain:
+    name: check tagged dependencies against current advisory and registry data
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      attempt: ${{ steps.checked.outputs.attempt }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: pinned cargo-deny over every lockfile, with current advisory data
+        run: |
+          cargo install cargo-deny --locked --version 0.20.2
+          bash scripts/check-licenses.sh
+      - name: bind the dependency check to this run attempt
+        id: checked
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   build:
-    needs: verify-release
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.verify-release.result == 'success') }}
+    needs: [verify-release, supply-chain]
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.verify-release.result == 'success' && needs.supply-chain.result == 'success')) }}
     name: build and test (${{ matrix.arch }})
     strategy:
       fail-fast: true
@@ -97,8 +121,9 @@ jobs:
         if: github.event_name == 'release'
         env:
           VERIFIED_ATTEMPT: ${{ needs.verify-release.outputs.attempt }}
+          CHECKED_ATTEMPT: ${{ needs.supply-chain.outputs.attempt }}
         run: |
-          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ] || [ "$CHECKED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
             echo "::error::Rerun all jobs to refresh the release checks before publishing."
             exit 1
           fi
@@ -186,7 +211,7 @@ jobs:
   publish:
     name: publish multi-architecture images
     if: github.event_name == 'release'
-    needs: [build, verify-release]
+    needs: [build, verify-release, supply-chain]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -200,8 +225,9 @@ jobs:
       - name: require fresh verification for this run attempt
         env:
           VERIFIED_ATTEMPT: ${{ needs.verify-release.outputs.attempt }}
+          CHECKED_ATTEMPT: ${{ needs.supply-chain.outputs.attempt }}
         run: |
-          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ] || [ "$CHECKED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
             echo "::error::Rerun all jobs to refresh the release checks before publishing."
             exit 1
           fi
