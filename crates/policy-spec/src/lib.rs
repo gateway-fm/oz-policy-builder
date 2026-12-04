@@ -442,7 +442,7 @@ pub enum PolicyRef {
         capability: Hash32,
         params: ReviewedParams,
     },
-    /// A toolkit-generated policy, identified pre-build by its audited template family;
+    /// A toolkit-generated policy, identified pre-build by its registered template family;
     /// its exact wasm hash exists only in the BuildManifest (acyclic chain, §4.2).
     Generated {
         kind: String,

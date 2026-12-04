@@ -48,7 +48,7 @@ pub struct SynthesisInput {
     pub registry_snapshot: Hash32,
     /// Reviewed spending-limit wasm hash from the policy capability registry, if any.
     pub spending_limit_capability: Option<Hash32>,
-    /// Audited template-family identity for the generated scope policy.
+    /// Registered template-family identity for the generated scope policy.
     pub template_family: String,
     pub template_capability_schema: Hash32,
     /// Reviewed, code-hash-bound contract adapters resolved by the caller (§4.3 / §6.1).

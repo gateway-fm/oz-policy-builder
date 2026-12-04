@@ -62,7 +62,7 @@ pub struct RegistrySnapshot {
     /// semantics. Empty is omitted to preserve existing signed snapshot roots.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub target_adapters: BTreeMap<String, TargetAdapterCapability>,
-    /// Audited template families (pre-build identity of generated policies).
+    /// Registered template families (pre-build identity of generated policies).
     pub templates: BTreeMap<String, TemplateCapability>,
     /// Permanently recorded capability revocations, keyed as `policy/<hash>`,
     /// `account/<hash>`, `verifier/<hash>`, `target_adapter/<hash>`, or `template/<family>`.

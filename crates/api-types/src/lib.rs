@@ -551,6 +551,47 @@ mod tests {
         );
     }
 
+    /// An agent reads a tool or field description as the server's own claim, so none may call
+    /// anything audited: no audit backs the word. Checked on the committed contract, which
+    /// `check-wire-contract` holds to the built server, so a description of any tool or schema
+    /// is covered, wherever its text is written.
+    #[test]
+    fn no_wire_description_claims_an_audit() {
+        fn descriptions<'a>(value: &'a serde_json::Value, found: &mut Vec<&'a str>) {
+            match value {
+                serde_json::Value::Object(fields) => {
+                    for (key, field) in fields {
+                        if let ("description", Some(text)) = (key.as_str(), field.as_str()) {
+                            found.push(text);
+                        }
+                        descriptions(field, found);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        descriptions(item, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let snapshot: serde_json::Value =
+            serde_json::from_str(include_str!("../../../docs/wire-contract.json"))
+                .expect("docs/wire-contract.json must be JSON");
+        let mut found = Vec::new();
+        descriptions(&snapshot, &mut found);
+        assert!(
+            found.len() > 400,
+            "the walk must reach every tool and field description: {}",
+            found.len()
+        );
+        let claims: Vec<&str> = found
+            .into_iter()
+            .filter(|text| text.to_lowercase().contains("audited"))
+            .collect();
+        assert!(claims.is_empty(), "{claims:?}");
+    }
+
     #[test]
     fn tool_error_displays_with_details() {
         let e = ToolError::new(ErrorCode::ESpecInvalid, "spec invalid")
