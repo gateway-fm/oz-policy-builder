@@ -1267,10 +1267,12 @@ byte-for-byte to it by the golden tests.
 **Dependency rules — enforced in CI, not by convention.** Shells depend on cores, never the
 reverse. `domain`, `recorder-core`, `policy-spec`, `synthesizer`, `evaluator`,
 `call-surface-core`, and `codegen` are `#![forbid(unsafe_code)]`, synchronous, and free of
-tokio/rmcp/reqwest. A CI job walks
-the `cargo metadata` graph and fails on forbidden edges — most importantly
-**`evaluator` ↛ `codegen`/`templates`** (differential testing is worthless if the two sides
-share logic; this guarantee must be structural, not aspirational) and **core ↛ transport**.
+tokio/rmcp/reqwest. A CI job walks the resolved `cargo metadata` graph, every feature enabled,
+from each crate a rule names (its own normal, build and dev dependencies, then the normal and
+build dependencies below them) and fails when a forbidden crate is reachable at any depth —
+most importantly **`evaluator` ↛ `codegen`/`templates`** (differential testing is worthless if
+the two sides share logic; this guarantee must be structural, not aspirational) and
+**core ↛ transport**.
 Ports & adapters, with a shape that keeps cores honestly pure: **acquisition adapters**
 (`source-rpc`, `source-bundle`, the call-surface scanner) perform acquisition and produce
 immutable, ledger-stamped `EvidenceSnapshot` values; cores are then plain functions over
