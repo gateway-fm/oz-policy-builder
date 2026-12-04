@@ -6,7 +6,8 @@ as good as the job that reaches it: a build script compiled in that job can appe
 `$GITHUB_PATH` or `$GITHUB_ENV` and change what its later steps run, `gh` included. So no job that
 holds a GitHub token compiles anything, the token is set on the steps that call `gh` and nowhere
 else, and the supply-chain check that compiles cargo-deny has a job of its own with no token,
-which building and publishing need, for the same run attempt.
+which building and publishing need, for the same run attempt. The other classes hold how images
+are published, the daily advisory run, and which pull requests run the nightly differential suite.
 
 The reader below covers the block-style YAML these files are written in, and raises on anything
 else rather than misreading it. CI's Python is not guaranteed to have PyYAML; where it is
@@ -15,6 +16,7 @@ installed, the last test checks the reader against it.
 import importlib.util
 import re
 import subprocess
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -396,6 +398,53 @@ class ScheduledAdvisoryCheck(unittest.TestCase):
     def test_a_workflow_level_token_fails_the_check(self):
         self.assertEqual(fails_with_a_workflow_level_token(
             ScheduledAdvisoryCheck, "test_the_pinned_dependency_check_runs_daily_with_no_token"), [])
+
+
+def workspace_of(directory):
+    """The directory of the nearest manifest at or above a crate that declares a workspace."""
+    return next(candidate for candidate in (directory, *directory.parents)
+                if (candidate / "Cargo.toml").exists()
+                and "workspace" in tomllib.loads((candidate / "Cargo.toml").read_text(encoding="utf-8")))
+
+
+def path_dependencies(directory, with_dev):
+    """The directories of a crate's path dependencies, as its manifest and workspace name them."""
+    manifest = tomllib.loads((directory / "Cargo.toml").read_text(encoding="utf-8"))
+    workspace = workspace_of(directory)
+    shared = tomllib.loads((workspace / "Cargo.toml").read_text(encoding="utf-8"))["workspace"].get("dependencies", {})
+    kinds = ("dependencies", "build-dependencies") + (("dev-dependencies",) if with_dev else ())
+    for table in [manifest, *manifest.get("target", {}).values()]:
+        for kind in kinds:
+            for name, spec in table.get(kind, {}).items():
+                base = directory
+                if isinstance(spec, dict) and spec.get("workspace"):
+                    base, spec = workspace, shared.get(name, {})
+                if isinstance(spec, dict) and "path" in spec:
+                    yield (base / spec["path"]).resolve()
+
+
+class NightlyPathFilter(unittest.TestCase):
+    """A pull request that changes what the nightly differential suite builds must run it."""
+
+    def test_the_filter_covers_the_differential_suites_path_dependencies(self):
+        # Cargo builds the dev-dependencies of the crate under test only, so they are followed
+        # from the suite and not from its dependencies.
+        start = (ROOT / "contracts/differential").resolve()
+        closure, pending = {start}, [(start, True)]
+        while pending:
+            directory, with_dev = pending.pop()
+            for dependency in path_dependencies(directory, with_dev):
+                if dependency not in closure:
+                    closure.add(dependency)
+                    pending.append((dependency, False))
+        self.assertGreater(len(closure), 10, "the closure walk found too little to be trusted")
+        needed = {f"{crate.relative_to(ROOT)}/" for crate in closure}
+        needed |= {str((workspace_of(crate) / "Cargo.toml").relative_to(ROOT)) for crate in closure}
+        patterns = load(WORKFLOWS / "nightly-live.yml")["on"]["pull_request"]["paths"]
+        for path in sorted(needed):
+            with self.subTest(path=path):
+                self.assertTrue(any(path == pattern or pattern.endswith("/**") and path.startswith(pattern[:-2])
+                                    for pattern in patterns), f"{path} is outside the pull_request paths")
 
 
 class TheReader(unittest.TestCase):
