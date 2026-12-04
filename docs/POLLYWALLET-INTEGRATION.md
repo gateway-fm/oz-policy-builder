@@ -243,8 +243,11 @@ for a build made for mainnet: every build writes the network it was made for int
 (`ozpb-build-network.txt`, from the same resolved env its `import.meta.env` is made from), and the
 preview proxy forwards only when that record says exactly `mainnet`, whatever the shell running
 `vite preview` sets. The development server proxies to the testnet port alone, and the page itself
-refuses a mainnet launch URL unless it is a production build made with `VITE_OZPB_NETWORK=mainnet`
-(and a testnet one in a mainnet build). A mainnet build serves the Policy Builder alone: it shows no upstream navigation,
+refuses a mainnet launch URL unless it was built by `vite build` with `VITE_OZPB_NETWORK=mainnet`
+(and a testnet one in a mainnet build). Run with `NODE_ENV=production`, the development server
+reports `import.meta.env.DEV` false and `PROD` true too, so the page also requires the marker only a
+build defines (`import.meta.env.OZPB_PRODUCTION_BUILD`, from the same plugin that writes the
+network record), which the development server never has. A mainnet build serves the Policy Builder alone: it shows no upstream navigation,
 refuses every other route, and the upstream server functions that sign, relay, deploy or store
 refuse before they do anything. What the overlay takes from upstream, and what a mainnet session
 does with each:

@@ -4,19 +4,22 @@
 // preview proxy forwards only when that record says exactly `mainnet`. Used by vite.config.ts only.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildNetwork } from './build-guard.mjs';
+import { PRODUCTION_BUILD, buildNetwork } from './build-guard.mjs';
 
 export const BUILD_MARKER = 'ozpb-build-network.txt';
 
 /**
  * A Vite plugin: each build writes the network it was made for (build-guard's `buildNetwork`, from the
- * build's resolved env, which is what its `import.meta.env` is made from) into the client output.
+ * build's resolved env, which is what its `import.meta.env` is made from) into the client output, and
+ * defines the marker the page requires for a mainnet session (build-guard's `PRODUCTION_BUILD`). Only a
+ * build runs it, so the development server gives the page no marker.
  */
 export function buildNetworkMarker() {
   let network = 'testnet';
   return {
     name: 'ozpb-build-network-marker',
     apply: 'build',
+    config: () => ({ define: { [`import.meta.env.${PRODUCTION_BUILD}`]: 'true' } }),
     configResolved(config) { network = buildNetwork(config.env); },
     generateBundle() {
       if (this.environment && this.environment.name !== 'client') return;

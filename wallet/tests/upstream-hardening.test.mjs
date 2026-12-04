@@ -28,11 +28,17 @@ function added(file) {
 
 const DEV = { DEV: true, PROD: false };
 const PROD = { DEV: false, PROD: true };
-const MAINNET_BUILD = { ...PROD, VITE_OZPB_NETWORK: 'mainnet' };
+// What `vite build` gives the page alone: buildNetworkMarker defines it, and the development server never runs that plugin.
+const BUILT = { OZPB_PRODUCTION_BUILD: true };
+const MAINNET_BUILD = { ...PROD, ...BUILT, VITE_OZPB_NETWORK: 'mainnet' };
 
 test('a mainnet session runs only from a production build made for mainnet, never the development server', () => {
   assert.equal(sessionAllowed('mainnet', MAINNET_BUILD), true);
-  for (const env of [DEV, PROD, { ...DEV, VITE_OZPB_NETWORK: 'mainnet' }, { ...MAINNET_BUILD, DEV: true }, { VITE_OZPB_NETWORK: 'mainnet' }, undefined]) {
+  for (const env of [DEV, PROD, { ...DEV, VITE_OZPB_NETWORK: 'mainnet' }, { ...MAINNET_BUILD, DEV: true }, { VITE_OZPB_NETWORK: 'mainnet' }, undefined,
+    // The development server under NODE_ENV=production reports DEV false and PROD true, but has no build marker.
+    { ...PROD, MODE: 'development', VITE_OZPB_NETWORK: 'mainnet' }, { ...PROD, VITE_OZPB_NETWORK: 'mainnet' },
+    // The marker alone, or not exactly as the build defines it, is not enough.
+    { ...BUILT, PROD: true, VITE_OZPB_NETWORK: 'mainnet' }, { ...MAINNET_BUILD, OZPB_PRODUCTION_BUILD: 'true' }]) {
     assert.equal(sessionAllowed('mainnet', env), false, JSON.stringify(env));
     assert.match(sessionRefusal('mainnet', env), /production build made for mainnet/);
   }
@@ -88,6 +94,8 @@ test('the build records the network it was made for, and preview reads only that
   for (const [env, network] of [[{ VITE_OZPB_NETWORK: 'mainnet' }, 'mainnet'], [{ VITE_OZPB_NETWORK: 'Mainnet' }, 'testnet'], [{}, 'testnet']]) {
     const plugin = buildNetworkMarker();
     assert.equal(plugin.apply, 'build');
+    // Only a build runs it, so only a build defines the marker the page's mainnet guard requires.
+    assert.deepEqual(plugin.config(), { define: { 'import.meta.env.OZPB_PRODUCTION_BUILD': 'true' } });
     plugin.configResolved({ env });
     const emitted = [];
     plugin.generateBundle.call({ environment: { name: 'client' }, emitFile: (file) => emitted.push(file) });
