@@ -464,6 +464,12 @@ shipped grant shape, each with its deviations, are in the
     relying party is `localhost` on every port, so any page on a `localhost` port can ask for an
     assertion over a challenge it chose; the wallet checks the origin of every assertion it receives
     ([integration guide](POLLYWALLET-INTEGRATION.md#mainnet-sessions)).
+16. **The wallet backend's build tools are the operator's environment.** The backend checks the
+    programs its configuration names and runs a session from private copies of them; the CLI finds
+    the rest through the backend's `PATH`: `cargo`, `rustc` and what they run, and `stellar` unless
+    `stellarBinary` names it. Whoever can change those tools or that `PATH` can change what the
+    wallet builds. On mainnet, configure `stellarBinary`
+    ([integration guide](POLLYWALLET-INTEGRATION.md#start-the-local-backend)).
 
 ## Prior relevant findings
 

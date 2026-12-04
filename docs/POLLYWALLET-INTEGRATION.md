@@ -141,9 +141,16 @@ this reason says `rpc_too_slow` where the backend can tell.
 
 Set the minimum registry version to the operator's accepted rollback floor. Optional
 `stellarBinary`, `cargoHome`, `rustupHome`, and `buildCacheDir` fields select existing local
-toolchain paths; the cache directory also requires mode `0700`. Optional `nativeExecutable`
-names the operator-built `ozpb-execution-runtime` binary; without it both local execution checks
-are unavailable. Optional `liveHelper` names the contract ID of the deployed atomic live helper
+toolchain paths; the cache directory also requires mode `0700`. The CLI finds every build tool
+the configuration does not name through the backend's `PATH`: `stellar` when `stellarBinary` is
+not set, and always `cargo`, `rustc` and the tools they run in turn, such as the host linker. The
+backend neither checks nor copies those. They build the policy the owner reviews and deploys, so
+they are part of the operator's trusted environment, as the OS account the backend runs as is:
+whoever can change one of them, or the `PATH`, can change what is built. On mainnet, set
+`stellarBinary` to a private copy of the Stellar CLI, so the session builds with the one checked
+and copied at startup. Optional `nativeExecutable` names the operator-built
+`ozpb-execution-runtime` binary; without it both local execution checks are unavailable.
+Optional `liveHelper` names the contract ID of the deployed atomic live helper
 (see [Testnet deployment](ATOMIC-LIVE-HELPER.md#testnet-deployment)); without it the
 live-enforcement layer is unavailable. The backend never trusts that ID: it reads the helper's code
 back and requires the reviewed hash before every check. The CLI and optional Stellar and native binaries must be executable regular files. Configuration, registry and executable paths cannot
@@ -278,6 +285,7 @@ an installation through, as the [mainnet install runbook](MAINNET-INSTALL.md) la
   "buildJobs": 2,
   "buildTimeoutSecs": 600,
   "nativeExecutable": "/absolute/path/ozpb-execution-runtime",
+  "stellarBinary": "/absolute/path/private-bin/stellar",
   "feePayerKeyPath": "/absolute/path/fee-payer.key",
   "delegateKeyPath": "/absolute/path/delegate.key",
   "maxFeeStroops": 10000000,
@@ -288,9 +296,11 @@ an installation through, as the [mainnet install runbook](MAINNET-INSTALL.md) la
 }
 ```
 
-Each of these is needed for an installation: without `nativeExecutable` the account-Wasm and
-captured-target layers, without `delegateKeyPath` every layer that signs as the delegate, and
-without `liveHelper` the live layer stay unavailable, so the four-layer gate cannot pass. Leave
+Each of these but `stellarBinary` is needed for an installation: without `nativeExecutable` the
+account-Wasm and captured-target layers, without `delegateKeyPath` every layer that signs as the
+delegate, and without `liveHelper` the live layer stay unavailable, so the four-layer gate cannot
+pass. `stellarBinary` is recommended: without it the policy is built with whatever `stellar` the
+backend's `PATH` finds, unchecked ([Start the local backend](#start-the-local-backend)). Leave
 `liveHelper` out until you have deployed the helper (**The live helper** below): the backend
 refuses anything but a contract ID there. The caps shown let the policy upload through at the
 runbook's simulated figures, with a margin: the default upload cap (12 XLM) refuses an upload that
