@@ -265,6 +265,24 @@ where
     }
 }
 
+/// What a session's keep-alive allows beyond one build: the rest of the call around it (the
+/// worker launcher's startup and cleanup grace, toolchain probes, RPC reads).
+const SESSION_IDLE_MARGIN: Duration = Duration::from_secs(300);
+
+/// The session store a hosted server uses. rmcp closes a session that exchanges no message for
+/// its keep-alive (five minutes by default), and closing it cancels the request's build. A tool
+/// call that builds sends nothing until it answers, for up to `build_timeout`, so the keep-alive
+/// is that timeout plus [`SESSION_IDLE_MARGIN`]: a session stays open through a build of the
+/// operator's timeout and still ends once its client has gone.
+fn session_manager(
+    build_timeout: Duration,
+) -> rmcp::transport::streamable_http_server::session::local::LocalSessionManager {
+    let mut sessions =
+        rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default();
+    sessions.session_config.keep_alive = Some(build_timeout.saturating_add(SESSION_IDLE_MARGIN));
+    sessions
+}
+
 /// Serve the MCP handler over streamable HTTP. Refuses to start without a bearer token, an RPC
 /// allowlist, and limits that fit the machine.
 pub(crate) async fn serve(
@@ -273,9 +291,7 @@ pub(crate) async fn serve(
     rpc_sources: Arc<std::collections::BTreeMap<String, ozpb_toolkit::RpcSource>>,
     build_config: ozpb_toolkit::BuildConfig,
 ) -> anyhow::Result<()> {
-    use rmcp::transport::streamable_http_server::{
-        session::local::LocalSessionManager, StreamableHttpService,
-    };
+    use rmcp::transport::streamable_http_server::StreamableHttpService;
 
     let allowed_hosts = env_var("OZPB_HTTP_ALLOWED_HOSTS")?;
     let (socket, hosts) = listen_policy(addr, allowed_hosts.as_deref())?;
@@ -300,6 +316,7 @@ pub(crate) async fn serve(
         max_body_bytes,
     );
     let build_config = limits.build_config;
+    let sessions = session_manager(build_config.timeout);
 
     let ct = tokio_util::sync::CancellationToken::new();
     let service = StreamableHttpService::new(
@@ -310,7 +327,7 @@ pub(crate) async fn serve(
             build_config,
             limits.tool_limits,
         )?,
-        LocalSessionManager::default().into(),
+        sessions.into(),
         rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()
             .with_allowed_hosts(hosts)
             // Native MCP clients send no Origin; any browser origin is refused (403), as the
@@ -686,6 +703,22 @@ mod tests {
             .err()
             .expect("zero build slots");
         assert!(error.to_string().contains("must be positive"), "{error}");
+    }
+
+    /// rmcp closes a session that exchanges no message for its keep-alive, and a tool call that
+    /// builds sends nothing until it answers; closing the session cancels the build. The
+    /// keep-alive therefore outlasts the longest build the operator allows, by a fixed margin
+    /// for the rest of the call.
+    #[test]
+    fn a_session_stays_open_through_a_build_of_the_configured_timeout() {
+        for seconds in [600, 1, 3_600] {
+            let build_timeout = Duration::from_secs(seconds);
+            assert_eq!(
+                session_manager(build_timeout).session_config.keep_alive,
+                Some(build_timeout + Duration::from_secs(300)),
+                "a build timeout of {seconds} s"
+            );
+        }
     }
 
     #[test]
