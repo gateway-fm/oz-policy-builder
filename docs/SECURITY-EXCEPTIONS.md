@@ -9,9 +9,9 @@ The exception expires at **2026-12-11 00:00 UTC** (extended on 11 November 2026,
 expired exception and refuses changes to the reviewed affected packages or their direct
 dependents in any of the three workspace lockfiles. Other advisory, source and license
 failures remain failures. The root workspace's reviewed affected-package inventory is empty;
-introducing this dependency there also causes refusal. The four standalone policies use
-their own advisory configuration with no exceptions. All cargo-deny invocations use
-`--locked` to preserve the reviewed lockfiles during metadata resolution.
+introducing this dependency there also causes refusal. The four standalone policies have
+their own advisory configuration and reviewed inventories. All cargo-deny invocations
+use `--locked` to preserve the reviewed lockfiles during metadata resolution.
 
 ## Reviewed scope
 
@@ -98,6 +98,21 @@ continued bounded risk acceptance, not remediation; the maintainer approving thi
 accepts it, and [issue #94](https://github.com/gateway-fm/oz-policy-builder/issues/94)
 stays open until the exception can be removed.
 
+## Standalone generated policies
+
+The four generated policy crates lock Soroban SDK 28.0.0 and host 28.0.2.
+Their native crypto dependencies match the versions reviewed in the 28 October
+reassessment. The Wasm build graph has no `crypto-bigint` dependency. The standalone
+configuration also carries the existing unmaintained notice for the build-time macro
+`paste` 1.0.15 (RUSTSEC-2024-0436), used by `ark-ff` and `wasmi_core` in these locks.
+
+Maintainer approval covers only these two advisory IDs and the recorded standalone
+inventories. Both standalone exceptions expire on **11 December 2026 at 00:00 UTC**.
+The guard checks each manifest and lockfile independently, including package versions,
+checksums and direct callers. Cargo must resolve each manifest as its own workspace before
+cargo-deny scans it. A missing or changed reviewed input fails the gate.
+RUSTSEC-2026-0620 remains enforced.
+
 ## Limits and removal
 
 This review does not prove constant-time execution, exclude disclosure of confidential
@@ -117,5 +132,6 @@ source semantics or prove that future application changes preserve this review.
 
 `scripts/advisory-exception.json` records the expiry, responsibility and normalized lock
 inventories. `scripts/check-advisory-exception.py` enforces those bounds before the required
-gate runs cargo-deny. Removing this advisory from `deny.toml` restores its normal failure
-behavior; remove the associated metadata when retiring the exception.
+gate runs cargo-deny. Remove this advisory from both advisory configurations to restore
+its normal failure behavior, and remove the associated metadata when retiring the
+exception.

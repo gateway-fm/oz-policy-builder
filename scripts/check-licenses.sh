@@ -12,8 +12,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Check the expiry and reviewed dependency inventory before any advisory can be ignored.
-python3 scripts/check-advisory-exception.py
+# Validate the exception inventories and discover all audit inputs before calling cargo-deny.
+standalone_locks=$(python3 scripts/check-advisory-exception.py --list-standalone-locks)
 
 # Pinned: advisory-database handling and lint defaults are part of this gate's meaning, so a
 # different version can legitimately produce a different verdict. CI installs exactly this one.
@@ -26,6 +26,20 @@ fi
 HAVE=$(cargo deny --version 2>/dev/null | awk '{print $2}')
 if [ "$HAVE" != "$EXPECTED_DENY_VERSION" ]; then
     echo "  note: cargo-deny ${HAVE} (CI pins ${EXPECTED_DENY_VERSION}); verdicts may differ"
+fi
+
+# Cargo --locked applies to the resolved workspace. Refuse an orphan lockfile
+# if Cargo would actually check a parent workspace's lockfile.
+if [[ -n "$standalone_locks" ]]; then
+    while IFS= read -r lockfile; do
+        manifest="${lockfile%Cargo.lock}Cargo.toml"
+        expected="$(cd "$(dirname "$manifest")" && pwd -P)/Cargo.toml"
+        workspace=$(cargo locate-project --workspace --manifest-path "$manifest" --message-format plain)
+        if [[ "$workspace" != "$expected" ]]; then
+            echo "$manifest: Cargo resolved a different workspace manifest: $workspace" >&2
+            exit 1
+        fi
+    done <<< "$standalone_locks"
 fi
 
 echo "== toolkit workspace: licenses · bans · sources =="
@@ -48,8 +62,8 @@ cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.t
 
 echo "== security advisories (RustSec; all workspaces; fail closed) =="
 # Runs over all workspaces — contracts and native execution have separate
-# Soroban SDK dependency graphs. A missing/unreachable database is not evidence that the dependency
-# tree is safe, so cargo-deny's non-zero verdict is propagated unchanged.
+# Soroban SDK dependency graphs. Collect every advisory result before returning a failure so
+# one affected workspace cannot hide findings in the other lockfiles.
 # Two shared ignores belong to the Soroban trees (the temporary crypto-bigint exception and
 # an unmaintained build-time macro crate), so this run cannot match them; it is the
 # shared-config artefact above, silenced on the side that does not own them. The contracts
@@ -58,34 +72,27 @@ echo "== security advisories (RustSec; all workspaces; fail closed) =="
 # reached through rmcp, so the contracts run always warns that it was not detected there —
 # expected, not a stale entry. Silencing the warning here means nothing reports the chrono
 # ignore going stale: re-check it by hand on every rmcp upgrade, as its entry in deny.toml says.
-cargo deny --locked check advisories -A advisory-not-detected
-cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories
-cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories -A advisory-not-detected
+advisory_status=0
+cargo deny --locked check advisories -A advisory-not-detected || advisory_status=$?
+cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories || advisory_status=$?
+cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories \
+    -A advisory-not-detected || advisory_status=$?
 
 # Generated policy crates are standalone workspaces. Their committed locks also
 # govern the inputs a consumer gets when building those policies independently.
-# Include every declared exclusion even when its lockfile is missing, and include
-# any additional standalone lockfiles found under contracts.
-standalone_locks=$(python3 - <<'PYLOCKS'
-from pathlib import Path
-import tomllib
+if [[ -n "$standalone_locks" ]]; then
+    while IFS= read -r lockfile; do
+        manifest="${lockfile%Cargo.lock}Cargo.toml"
+        echo "== standalone policy: $lockfile =="
+        cargo deny --locked --manifest-path "$manifest" --config deny.toml check licenses bans sources \
+            -A license-not-encountered -A license-exception-not-encountered
+        cargo deny --locked --manifest-path "$manifest" --config contracts/deny-standalone.toml check advisories \
+            || advisory_status=$?
+    done <<< "$standalone_locks"
+fi
 
-contracts = Path("contracts")
-workspace = tomllib.loads((contracts / "Cargo.toml").read_text())["workspace"]
-locks = {contracts / name / "Cargo.lock" for name in workspace["exclude"]}
-print("\n".join(map(str, sorted(locks.union(contracts.glob("*/Cargo.lock"))))))
-PYLOCKS
-)
-while IFS= read -r lockfile; do
-    manifest="${lockfile%Cargo.lock}Cargo.toml"
-    if [[ ! -f "$lockfile" || ! -f "$manifest" ]]; then
-        echo "Missing standalone policy lockfile or manifest: $lockfile, $manifest" >&2
-        exit 1
-    fi
-    echo "== standalone policy: $lockfile =="
-    cargo deny --locked --manifest-path "$manifest" --config deny.toml check licenses bans sources \
-        -A license-not-encountered -A license-exception-not-encountered
-    cargo deny --locked --manifest-path "$manifest" --config contracts/deny-standalone.toml check advisories
-done <<< "$standalone_locks"
+if [[ "$advisory_status" -ne 0 ]]; then
+    exit "$advisory_status"
+fi
 
 echo "LICENSE & SUPPLY-CHAIN GATE PASSED"

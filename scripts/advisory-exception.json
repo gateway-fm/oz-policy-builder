@@ -8,5 +8,11 @@
     "contracts/Cargo.lock": "fd617fcb1ed3fe9ebe52b1ddfbe65a08ae66014e2dfb308db18d92a1abb6dbc0",
     "execution-runtime/Cargo.lock": "e4d903114762e40349c15f287031cf65ef0e639035c7a0382c90d45ec88aadf8"
   },
+  "standalone_lock_inventories": {
+    "contracts/golden-transfer-policy/Cargo.lock": "e640fafbfc2785187ab9a7ce7410687fec37ee4172e8d809c9d5ef08a92a3e0c",
+    "contracts/range-transfer-policy/Cargo.lock": "6fb7da27d7d135bd74972a43bcb4361698438dc21a654220f95114b45150b7b2",
+    "contracts/soroswap-swap-policy/Cargo.lock": "af25af8890c989a41dc34183f11cf20cad5cc7dbd267652de8d301f4f8a98785",
+    "contracts/two-payment-policy/Cargo.lock": "8e33c4af8654e68eea320ca2c0fd6be5ac415b7d308d8c5bc27889a9a3545613"
+  },
   "tracking_issue": "https://github.com/gateway-fm/oz-policy-builder/issues/94"
 }
