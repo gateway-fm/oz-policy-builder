@@ -350,7 +350,92 @@ enum Command {
 fn read_json(path: &PathBuf) -> Result<serde_json::Value> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    from_json_text(text.as_bytes()).with_context(|| format!("parsing {}", path.display()))
+}
+
+/// Parse a JSON document from a file, refusing one in which an object names a key twice.
+///
+/// Read into a `serde_json::Value`, a text keeps the last of two equal keys and says nothing. A
+/// reader that keeps the first, or a person reading down the file, sees the other value, so one
+/// text would describe two documents, and a reviewer could approve a spec the tool never used. Keys
+/// are compared after unescaping, so `"a"` and `"\u0061"` are one key.
+pub(crate) fn from_json_text<T: serde::de::DeserializeOwned>(text: &[u8]) -> serde_json::Result<T> {
+    let mut document = serde_json::Deserializer::from_slice(text);
+    serde::de::DeserializeSeed::deserialize(NoRepeatedKeys, &mut document)?;
+    document.end()?;
+    serde_json::from_slice(text)
+}
+
+/// Walks a JSON value and stops at the first object that names a key twice.
+struct NoRepeatedKeys;
+
+impl<'de> serde::de::DeserializeSeed<'de> for NoRepeatedKeys {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for NoRepeatedKeys {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+
+    // The number is dropped unread: this pass looks only at keys, and refusing a float here
+    // would refuse a document for something other than a repeated key. It reaches no hash.
+    #[allow(clippy::disallowed_types)]
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut items: A) -> Result<(), A::Error> {
+        while items.next_element_seed(NoRepeatedKeys)?.is_some() {}
+        Ok(())
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut entries: A) -> Result<(), A::Error> {
+        let mut keys = std::collections::BTreeSet::new();
+        while let Some(key) = entries.next_key::<String>()? {
+            if keys.contains(&key) {
+                // The key is the file's own text: escaped and cut short, so a hostile file
+                // cannot write control sequences or megabytes into the error.
+                let mut shown: String = key.escape_debug().take(100).collect();
+                if key.escape_debug().nth(100).is_some() {
+                    shown.push('…');
+                }
+                return Err(serde::de::Error::custom(format_args!(
+                    "duplicate key `{shown}`: a reader that keeps the first and one that keeps \
+                     the last would see different documents"
+                )));
+            }
+            entries.next_value_seed(NoRepeatedKeys)?;
+            keys.insert(key);
+        }
+        Ok(())
+    }
 }
 
 /// Read an import document without allocating for one that cannot be admitted. The reader
@@ -675,6 +760,82 @@ fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The example spec's text with its rule's expiry named twice, a far later ledger first.
+    /// A `serde_json::Value` keeps the last of the two, while a reader that keeps the first, or a
+    /// person reading down the file, sees the other: one file, two specs.
+    pub(crate) fn spec_text_with_a_repeated_key() -> (String, String) {
+        let example = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../docs/examples/subscription-spec.json"),
+        )
+        .expect("the example spec");
+        let marker = "\"valid_until\": {";
+        assert_eq!(
+            example.matches(marker).count(),
+            1,
+            "one expiry in the example"
+        );
+        let repeated = example.replacen(
+            marker,
+            &format!(
+                "\"valid_until\": {{\"ledger\": 99999999, \"approx_time\": null}},\n      {marker}"
+            ),
+            1,
+        );
+        (example, repeated)
+    }
+
+    #[test]
+    fn a_spec_file_that_repeats_a_key_is_refused() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("spec.json");
+        let (example, repeated) = spec_text_with_a_repeated_key();
+
+        std::fs::write(&path, &repeated).expect("write");
+        let error = read_json(&path).expect_err("a repeated key must be refused");
+        assert!(
+            format!("{error:#}").contains("duplicate key `valid_until`"),
+            "{error:#}"
+        );
+
+        std::fs::write(&path, &example).expect("write");
+        assert_eq!(
+            read_json(&path).expect("the example reads"),
+            serde_json::from_str::<serde_json::Value>(&example).expect("the example is JSON")
+        );
+    }
+
+    /// A key is repeated only within one object, and two spellings of a key are one key. The
+    /// file's own text is escaped and cut short in the refusal.
+    #[test]
+    fn a_key_is_repeated_only_within_one_object_and_after_unescaping() {
+        let parse = |text: &[u8]| from_json_text::<serde_json::Value>(text);
+        let siblings = br#"{"a": {"x": 1}, "b": {"x": 2.5}, "c": [{"x": -3}, {"x": "4"}], "x": {"x": {"x": null}}}"#;
+        assert!(
+            parse(siblings).is_ok(),
+            "the same key in different objects, with any kind of value"
+        );
+
+        let spelled_twice = parse(br#"{"a": 1, "\u0061": 2}"#).expect_err("one key, two spellings");
+        assert!(
+            spelled_twice.to_string().contains("duplicate key `a`"),
+            "{spelled_twice}"
+        );
+        let nested = parse(br#"[{"k": [{"y": 1, "y": 1}]}]"#).expect_err("deep in an array");
+        assert!(nested.to_string().contains("duplicate key `y`"), "{nested}");
+
+        let key = format!("\\u001b{}", "k".repeat(500));
+        let hostile = format!(r#"{{"{key}": 1, "{key}": 2}}"#);
+        let message = parse(hostile.as_bytes()).expect_err("repeated").to_string();
+        assert!(
+            !message.contains('\u{1b}')
+                && message.contains("\\u{1b}")
+                && message.contains('…')
+                && message.len() < 400,
+            "{message}"
+        );
+    }
 
     /// An oversized import must be refused by name, whatever happens to sit on the cut.
     ///

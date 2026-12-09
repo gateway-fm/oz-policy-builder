@@ -199,6 +199,12 @@ ozpb capture-target --request capture-request.json --rpc-sources rpc-sources.jso
 
 ```
 
+The CLI refuses a spec file, or a request file that carries a spec, in which any object names a
+key twice. Read into a generic value, `serde_json` keeps the last of the two without a word, while
+another reader, or a person reading down the file, may take the first, so such a text does not say
+which spec it is. Over MCP the transport parses each message before the server sees it, and a key
+repeated in a tool's arguments keeps its last value.
+
 Registry custodians and the operators who pin their roots use `ozpb registry`: `keygen` (a new
 0600 custodian key; prints only the public key), `successor` (the next unsigned version from the
 published parent and a `registry-change/v1` document, refused if a consumer's load would refuse
