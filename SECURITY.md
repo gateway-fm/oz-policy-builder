@@ -139,9 +139,11 @@ advisory above as a worked example.
 An advisory published after a change merged reaches no pull request, so
 `.github/workflows/advisories.yml` runs the dependency check CI runs on every change
 (`scripts/check-licenses.sh`, with the pinned cargo-deny) once a day against current advisory
-data, and on demand. It is a detective control: it blocks nothing. GitHub sends a failed scheduled
-run's notification only to whoever last edited the workflow's schedule, and in a public repository
-it disables the schedule after 60 days without repository activity
+data, and on demand. It runs every pass before failing (`--keep-going`), so its log names each
+failing lockfile, where a pull request's run stops at the first. It is a detective control: it
+blocks nothing. GitHub sends a failed scheduled run's notification only to whoever last edited
+the workflow's schedule, and in a public repository it disables the schedule after 60 days
+without repository activity
 ([`schedule` event](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#schedule)).
 A quiet schedule is therefore no evidence of a clean tree: check the date and result of its latest
 run, or dispatch it, before relying on it.

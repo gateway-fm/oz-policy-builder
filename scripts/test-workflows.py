@@ -391,7 +391,8 @@ class ScheduledAdvisoryCheck(unittest.TestCase):
         self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
         self.assertEqual(checkout["with"], {"persist-credentials": "false"})
         runs = [step.get("run", "").strip() for step in job["steps"]]
-        self.assertLess(runs.index(INSTALL_DENY), runs.index("bash scripts/check-licenses.sh"))
+        # Every pass, so one failing lockfile does not hide another's new advisory.
+        self.assertLess(runs.index(INSTALL_DENY), runs.index("bash scripts/check-licenses.sh --keep-going"))
         self.assertFalse(secret(workflow.get("env")) or secret(job.get("env"))
                          or any(secret(step.get("env")) for step in job["steps"]))
 

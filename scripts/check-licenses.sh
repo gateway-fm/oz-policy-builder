@@ -10,16 +10,39 @@
 # licenses/bans/sources are deterministic and offline. The advisory check needs the RustSec
 # database (network), and this release/CI gate fails closed when that database cannot be checked.
 # Use `scripts/verify-phase1.sh --offline` for the explicitly reduced, network-free gate.
+#
+# The first failing pass stops the gate. `--keep-going` is the daily advisory run's mode
+# (.github/workflows/advisories.yml): every pass runs and the gate fails at the end, naming each
+# pass that failed, so a failure in one lockfile does not hide a new advisory in another. It
+# switches no pass off and fails whenever the default mode would.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+keep_going=false
+case "$*" in
+    "") ;;
+    --keep-going) keep_going=true ;;
+    *) echo "usage: check-licenses.sh [--keep-going]" >&2; exit 2 ;;
+esac
+failures=""
+pass() {
+    local label=$1 status=0
+    shift
+    "$@" || status=$?
+    [ "$status" -eq 0 ] && return 0
+    "$keep_going" || exit "$status"
+    echo "FAILED: $label (exit $status); the remaining passes still run" >&2
+    failures+="  $label"$'\n'
+}
+
 # Check each accepted advisory's expiry, reviewed inventories and applicability before any is ignored.
-python3 scripts/check-advisory-exception.py
+pass "advisory exceptions: expiry, inventories and applicability" \
+    python3 scripts/check-advisory-exception.py
 
 # Every generated policy embeds contracts/golden-transfer-policy/Cargo.lock with only its root
 # package renamed (codegen's emit_lockfile), and the other committed single-policy crates must
 # carry exactly that file, so the passes over the generated lockfile below speak for all of them.
-python3 -I - <<'PY'
+pass "committed policy lockfiles match the one generated policies embed" python3 -I - <<'PY'
 import pathlib, sys, tomllib
 
 def root_line(crate):
@@ -50,7 +73,7 @@ if [ "$HAVE" != "$EXPECTED_DENY_VERSION" ]; then
 fi
 
 echo "== toolkit workspace: licenses · bans · sources =="
-cargo deny --locked check licenses bans sources
+pass "toolkit workspace: licenses · bans · sources" cargo deny --locked check licenses bans sources
 
 echo "== contracts workspace (on-chain deliverables): licenses · bans · sources =="
 # One shared config over two very different dependency graphs, so each run reports entries the
@@ -60,17 +83,20 @@ echo "== contracts workspace (on-chain deliverables): licenses · bans · source
 #
 # Here: every allowed licence and the `webpki-roots` exception belong to the toolkit tree, so this
 # run has nothing to say about them. A rejected licence or a disallowed source still fails.
-cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check licenses bans sources \
+pass "contracts workspace: licenses · bans · sources" \
+    cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check licenses bans sources \
     -A license-not-encountered -A license-exception-not-encountered
 
 echo "== native execution workspace: licenses · bans · sources =="
-cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check licenses bans sources \
+pass "native execution workspace: licenses · bans · sources" \
+    cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check licenses bans sources \
     -A license-not-encountered -A license-exception-not-encountered
 
 echo "== lockfile every generated policy embeds: licenses · bans · sources =="
 # Excluded from the contracts workspace and resolved on its own, so its versions can differ from
 # contracts/Cargo.lock even though `differential` builds the same crate there.
-cargo deny --locked --manifest-path contracts/golden-transfer-policy/Cargo.toml --config deny.toml \
+pass "generated policy lockfile: licenses · bans · sources" \
+    cargo deny --locked --manifest-path contracts/golden-transfer-policy/Cargo.toml --config deny.toml \
     check licenses bans sources -A license-not-encountered -A license-exception-not-encountered
 
 echo "== security advisories (RustSec; all workspaces; fail closed) =="
@@ -86,12 +112,19 @@ echo "== security advisories (RustSec; all workspaces; fail closed) =="
 # reached through rmcp, so the contracts run always warns that it was not detected there —
 # expected, not a stale entry. Silencing the warning here means nothing reports the chrono
 # ignore going stale: re-check it by hand on every rmcp upgrade, as its entry in deny.toml says.
-cargo deny --locked check advisories -A advisory-not-detected
-cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories
-cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories -A advisory-not-detected
+pass "toolkit workspace: advisories" cargo deny --locked check advisories -A advisory-not-detected
+pass "contracts workspace: advisories" \
+    cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories
+pass "native execution workspace: advisories" \
+    cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories -A advisory-not-detected
 # The contracts run above is where a stale Soroban ignore surfaces; this one silences it like the
 # native run, since the toolkit's chrono ignore is never detected here either.
-cargo deny --locked --manifest-path contracts/golden-transfer-policy/Cargo.toml --config deny.toml \
+pass "generated policy lockfile: advisories" \
+    cargo deny --locked --manifest-path contracts/golden-transfer-policy/Cargo.toml --config deny.toml \
     check advisories -A advisory-not-detected
 
+if [ -n "$failures" ]; then
+    printf 'LICENSE & SUPPLY-CHAIN GATE FAILED; the passes that failed:\n%s' "$failures" >&2
+    exit 1
+fi
 echo "LICENSE & SUPPLY-CHAIN GATE PASSED"
