@@ -536,7 +536,7 @@ ci  crates/registry/tests/mainnet_draft.rs  the_draft_claims_no_audit_and_marks_
 ci  wallet/tests/install-actions.test.mjs  revoke removes the installed rule only with the event, an absent readback and a separate cleanup report
 ci  wallet/tests/earlier-revoke-actions.test.mjs  a rule an earlier session installed is listed, removed with the passkey and verified
 ci  wallet/tests/registry-monitor.test.mjs  each exit status is read with its meaning, as the governance guide tabulates it
-ci  wallet/tests/registry-monitor.test.mjs  the installed-grant monitor reports the registry alongside the grant
+ci  wallet/tests/monitor.test.mjs  the registry part watches the account and verifier Wasm and the installed policy's template family, apart from the grant
 ```
 
 ## G11. Reconfiguration
