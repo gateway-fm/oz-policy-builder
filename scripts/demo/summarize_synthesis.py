@@ -20,7 +20,7 @@ was produced" is not the claim — "the spec permits this and nothing else" is.
   * **composed** — the policies this rule installs alongside, and where each comes from.
     `reviewed` is a pre-existing upstream contract resolved through the registry by exact wasm
     hash (never by a claimed name); `generated` is the crate this toolkit is about to write,
-    named pre-build by its audited template family because its wasm hash does not exist yet.
+    named pre-build by its reviewed template family because its wasm hash does not exist yet.
   * **rationale** — the synthesizer's own account of each non-obvious decision, in its words.
     Worth reading out loud: it is where the spec says what it could *not* constrain, e.g. that
     upstream's spending limit caps the amount over a window but does not bind the recipient.

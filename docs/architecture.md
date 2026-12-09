@@ -505,7 +505,7 @@ behavior and an audit of the synthesizer itself; free-form LLM code generation (
 in the existing pollywallet prototype) can satisfy neither. A small library of **vetted
 constraint snippets** (signer predicate incl. strict-set check, function assert,
 tuple-equality assert, bound assert, address allowlist, call-count with storage, window
-check) is written by hand once, reviewed with OpenZeppelin, audited, and then *assembled* —
+check) is written by hand once, small enough to review as a whole, and then *assembled* —
 not authored — per policy.
 
 **Specialization model:** generated policies use **immutable per-grant specialization** —
@@ -1091,7 +1091,7 @@ positioning of this project against it:
 | Pollywallet piece | Verdict | Rationale |
 |---|---|---|
 | Wallet shell, passkey flows, relayer proxy, `add_context_rule` install UX | **Adopt** | Proven UX for exactly the right install flow on the OZ stack |
-| Tx analyzer (`tx-analyzer.ts`, TS, envelope-level) | **Replace** with Rust recorder via MCP | Needs meta v3/v4 + events + state diffs + Protocol 27 credentials + authorizer selection + evidence preservation; belongs in the audited core, not per-wallet TS |
+| Tx analyzer (`tx-analyzer.ts`, TS, envelope-level) | **Replace** with Rust recorder via MCP | Needs meta v3/v4 + events + state diffs + Protocol 27 credentials + authorizer selection + evidence preservation; belongs in the core the audit covers, not per-wallet TS |
 | Policy schema (`pollywallet-policy/v0`) | **Extend → supersede** | Same philosophy (deterministic, versioned, default-deny); PolicySpec v1 adds the mandatory signer predicate, tuple correlations, provenance, account identity, state invariants; migration documented |
 | AI-streaming Rust codegen + auto-fix loop | **Replace** with deterministic template codegen | Non-deterministic, unauditable-by-construction; the RFP requires deterministic behavior and an audited synthesizer |
 | Cloudflare Rust sandbox compile/test | **Replace** with reproducible pinned-toolchain builds + four-layer harness | Determinism and local reproducibility over hosted convenience |
@@ -1172,7 +1172,7 @@ not exist yet, so the paths are split:
 
 - **Reviewed deployed contracts:** exact wasm hash → signed registry entry → reviewed
   source/build/audit and capability set.
-- **Toolkit-generated policies:** PolicySpec → **normalized codegen-input hash** → audited
+- **Toolkit-generated policies:** PolicySpec → **normalized codegen-input hash** → reviewed
   **template-family capability algebra** (the template pack's reviewed entry *records* which
   predicate/constraint capabilities an instantiation implements. **Synthesis** is what resolves
   it: it loads the signed snapshot, resolves the family, and stamps the entry's capability-schema
@@ -1371,8 +1371,9 @@ The safety-critical surface is deliberately minimized, in three rings:
    stateful value logic wherever possible.
 2. **Ring 1 — the template snippet library**: a fixed, small, hand-written set of constraint
    idioms (signer predicate with strict-set check, function/tuple asserts, allowlists,
-   bounds, call-count, window). This is audited once, with OpenZeppelin review, and is the
-   *only* source of generated statements. Its reviewed capability algebra is what the
+   bounds, call-count, window). It is small enough to review as a whole, is in the external
+   audit's scope ([AUDIT-SCOPE.md](AUDIT-SCOPE.md)), and is the *only* source of generated
+   statements. Its reviewed capability algebra is what the
    generated-artifact verification path relies on (§4.10).
 3. **Ring 2 — per-policy assembly**: mechanical composition of Ring-1 snippets from the
    PolicySpec, with all recorded values embedded as encoded literals. No novel logic can

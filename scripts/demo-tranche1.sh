@@ -228,7 +228,7 @@ say "4. synthesize: a minimum-permission PolicySpec"
 # committed inputs is meant to expose. That drift is caught offline instead, by ozpb-toolkit's
 # `examples_are_current` test.
 #
-# The last two flags name capabilities inside that registry: `--template-family` the audited
+# The last two flags name capabilities inside that registry: `--template-family` the reviewed
 # codegen template the generated policy is built from, `--spending-limit-capability`
 # OpenZeppelin's reviewed spending-limit policy — by wasm hash, because the registry resolves
 # reviewed policies by hash and never by claimed kind. Hence a hash here and not a name.
