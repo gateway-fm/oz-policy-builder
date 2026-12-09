@@ -273,8 +273,9 @@ export async function runLive({ network, mintCapability, prepared, approval, own
   return passed
     ? layer('passed', 'The candidate policy permitted the exact transfer and refused the adjacent amount with NoTupleMatched, in '
       + `enforce-mode simulations of the atomic live helper by the operator's ${network.profile.name} RPC endpoint, through the pinned account, `
-      + 'with the owner\'s passkey installation and the wallet\'s automation delegate. The wallet checked that each answer is about exactly its '
-      + `envelope, not that the endpoint computed it. Simulation only and state-dependent; signatures valid until ledger ${expiry}.`, evidence)
+      + `with the owner's passkey installation and the delegate's transfers signed with ${holder.key}. The wallet checked that each answer `
+      + 'is about exactly its envelope, not that the endpoint computed it. Simulation only and state-dependent; '
+      + `signatures valid until ledger ${expiry}.`, evidence)
     : layer('failed', `The live cases did not both validate (permit: ${permit.outcome}, adjacent amount: ${denial.outcome}); no evidence `
       + 'about the policy was accepted.', evidence);
 }
