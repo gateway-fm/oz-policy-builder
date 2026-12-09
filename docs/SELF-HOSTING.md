@@ -187,9 +187,14 @@ A published image is software for operators to run; it does not mean an endpoint
 
 An organization owner creates both public Docker Hub repositories, with immutable tags, before
 publication. The existing 0.2.0 pre-release images remain on GHCR. If publication fails after
-staging a platform image or manifest, rerun the same GitHub Actions run: it reuses that run's
-staged digests and verifies any final tag already published. GitHub stores the attestations for
-each image digest.
+staging a platform image or manifest, re-run all jobs of the same GitHub Actions run. Each
+attempt pushes under tags named for the run and the attempt and publishes only the digests its
+own pushes reported; a release tag an earlier attempt already moved is kept only if it names an
+index this workflow attested under that repository's name for this commit and tag. With immutable
+tags, an image someone else left under a staging tag stops the attempt. GitHub stores the
+attestations for each image digest; deploy by digest: unless the repository's tags are
+immutable, someone with push access can move one, and even then can create a release tag
+before this workflow does.
 
 ## Configure the operator boundary
 
@@ -309,8 +314,11 @@ so URLs or request-derived details are not retained accidentally. Do not enable 
 tracing, body logging, crash uploads or request analytics. This reduces diagnostics: an
 operator investigating startup failure should reproduce with synthetic input in an isolated
 environment and review any output before retaining it. `scripts/check-log-redaction.py` fails
-CI if a file of this package turns a log back on, prints the bearer token or the trust inputs,
-or links a log subscriber into the server; it does not cover your ingress or host. The
+CI on any change to the package's proxy, Compose, systemd, entrypoint, worker-launcher or
+Dockerfile file until a reviewer has read it and recorded its new SHA-256, and on the known
+settings that turn a log back on, print the bearer token or the trust inputs, or link a listed
+log subscriber. Those patterns are a tripwire, not proof that nothing else prints. It does not
+cover your ingress or host. The
 disposable integration check, `scripts/test-hosted-container.sh`, reads what a running package
 retains, with its output kept, and fails if the token or canary request content is in it.
 
