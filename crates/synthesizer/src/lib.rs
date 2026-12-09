@@ -341,7 +341,9 @@ pub fn synthesize(
                 }
             },
             None => errors.push(SynthError::IncompatibleAccount(format!(
-                "bundle {index} has no recorder-observed executable for the selected smart account"
+                "bundle {index} has no recorder-observed executable for the selected smart \
+                 account: record the call through RPC, by hash or by simulation, which reads the \
+                 account's code from the ledger; an imported recording never carries it"
             ))),
         }
     }
@@ -689,9 +691,14 @@ pub fn synthesize(
                             Err(reason) => errors.push(SynthError::InvalidDecision(reason)),
                         }
                     }
+                    // Composing a reviewed contract is the caller's opt-in, so unnamed is not
+                    // unregistered: the registry is asked only about a policy the caller names.
                     None => errors.push(SynthError::UnregisteredPolicy(
-                        "spending-limit composition requested but no reviewed \
-                         spending-limit capability is registered for this network"
+                        "spending-limit composition requested, but no reviewed spending-limit \
+                         policy was named: name it as `spending_limit_capability` (`pinned` for \
+                         the pinned reviewed policy, or its code hash; \
+                         `--spending-limit-capability` on the command line), or remove the \
+                         spending limit from the decisions"
                             .to_string(),
                     )),
                 }
@@ -1822,6 +1829,30 @@ mod tests {
         assert!(errors
             .iter()
             .any(|error| matches!(error, SynthError::IncompatibleAccount(_))));
+    }
+
+    /// A recording that observed no code for the authorizing account, as an imported one never
+    /// does, is refused with the way to record one that does.
+    #[test]
+    fn a_recording_without_the_accounts_code_is_refused_with_how_to_record_it() {
+        let mut input = input();
+        input.bundles[0]
+            .contract_executables
+            .remove(&account_strkey());
+        let errors = synthesize(&input, &decisions()).unwrap_err();
+        let message = errors
+            .iter()
+            .find_map(|error| match error {
+                SynthError::IncompatibleAccount(message) => Some(message),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{errors:?}"));
+        assert!(
+            message.contains("has no recorder-observed executable for the selected smart account")
+                && message.contains("by hash or by simulation")
+                && message.contains("imported recording"),
+            "{message}"
+        );
     }
 
     #[test]
@@ -4290,14 +4321,28 @@ mod tests {
         );
     }
 
+    /// A spending limit composes a reviewed policy only when the caller names one. Unnamed,
+    /// the refusal says so and how to name it, rather than that none is registered: the
+    /// registry may well list one, and it is checked only once named.
     #[test]
     fn spending_limit_requires_registry_capability() {
         let mut i = input();
         i.spending_limit_capability = None;
         let errs = synthesize(&i, &decisions()).unwrap_err();
-        assert!(errs
+        let message = errs
             .iter()
-            .any(|e| matches!(e, SynthError::UnregisteredPolicy(_))));
+            .find_map(|e| match e {
+                SynthError::UnregisteredPolicy(message) => Some(message),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{errs:?}"));
+        assert!(
+            message.contains("no reviewed spending-limit policy was named")
+                && message.contains("spending_limit_capability")
+                && message.contains("pinned")
+                && !message.contains("is registered"),
+            "{message}"
+        );
     }
 
     #[test]
