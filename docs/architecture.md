@@ -732,7 +732,7 @@ they require a fresh check and enforce simulation before signing.
 
 > **Scope: Tranche 1 for `record` and `synthesize`; later milestones for the rest.** The first milestone contracts an MCP server v0 exposing recording and synthesis. The remaining tools described below — dry-run, authority-surface and install-intent — belong to the milestones that deliver the components behind them.
 
-One codebase and executable image built on the official Rust MCP SDK (`rmcp` 2.x), exposing
+One codebase and executable image built on the official Rust MCP SDK (`rmcp` 3.x), exposing
 the pipeline as deterministic tools. Transports: **stdio** (local/dev, Claude Code default;
 single process in the user's trust domain) and **streamable HTTP** (hosted, versioned
 endpoint; API role + isolated sandbox-worker role, §3).
@@ -1805,7 +1805,7 @@ for anyone to run, fork or maintain, and Gateway operates no service for it.
 | Contracts / generated code | Rust, `#![no_std]`, `soroban-sdk` **+ `stellar-accounts`** (both version-matched to the pinned audited release; recorded in the BuildManifest) |
 | Policy primitives | OpenZeppelin `stellar-accounts` (audited release; MIT) — `spending_limit`, `simple_threshold`, `weighted_threshold` + `Policy` trait, resolved by reviewed wasm hash via the capability registry |
 | Core toolkit | Rust workspace: `stellar-xdr` 27.x, `stellar-rpc-client` 27.x, `stellar-strkey`; property testing via `proptest`; independent reference evaluator crate |
-| MCP | official Rust SDK `rmcp` 2.x — stdio + streamable HTTP, typed schemas (`schemars`), structured outputs, elicitation |
+| MCP | official Rust SDK `rmcp` 3.x — stdio + streamable HTTP, typed schemas (`schemars`), structured outputs, elicitation |
 | Agent skill | Claude plugin (`skills/policy-builder/SKILL.md` + manifest-bundled MCP server); portable skill text for other frameworks |
 | Wallet | pollywallet (TanStack/React) + `smart-account-kit`; OZ Relayer Channels for submission (direct RPC fallback) |
 | RPC | any Stellar RPC (config; hosted service allowlists endpoints); Gateway public mainnet/testnet endpoints as defaults |
