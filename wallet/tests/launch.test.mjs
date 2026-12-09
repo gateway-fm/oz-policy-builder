@@ -49,6 +49,28 @@ test('a backend told to stop removes its launch URL at once, while it still fini
   assert.deepEqual(await run.exited, { code: 0, signal: null });
 });
 
+test('a backend told to stop gives a connection 10 s to deliver its request, then exits', async (t) => {
+  // What a local process with no credential can leave open: no bytes, part of the headers, or the
+  // headers and the first byte of a 1000-byte body.
+  const shapes = { 'no bytes': () => '', 'part of the headers': (port) => `POST /agent/connect HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n`,
+    'the headers and the first byte of the body': () => undefined };
+  const runs = await Promise.all(Object.entries(shapes).map(async ([shape, bytes]) => {
+    const port = await freePort();
+    const run = backend(t, root(t), { port });
+    await until(() => /is listening/.test(run.output.stderr), 'the backend to start');
+    const connected = Date.now();
+    await stalledRequest(t, port, bytes(port));
+    run.child.kill('SIGTERM');
+    const exited = await Promise.race([run.exited, new Promise((resolve) => setTimeout(() => resolve(null), 13_000))]);
+    return { shape, exited, after: Date.now() - connected };
+  }));
+  assert.deepEqual(runs.filter((run) => run.exited === null).map((run) => run.shape), [], 'still running 13 s after the connection opened');
+  for (const run of runs) {
+    assert.deepEqual(run.exited, { code: 0, signal: null }, run.shape);
+    assert.ok(run.after >= 9_500, `${run.shape}: exited ${run.after} ms after the connection opened, before its 10 s`);
+  }
+});
+
 test('a stopping backend leaves a newer launch URL in place', async (t) => {
   const run = backend(t, root(t));
   const file = join(run.directory, 'testnet.url');

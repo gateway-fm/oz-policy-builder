@@ -174,3 +174,26 @@ test('a request whose body breaks HTTP framing loses its connection and holds no
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(answer(await f.send('/agent/connect', { pairingCode: f.pairing.pairingCode })).http, 200);
 });
+
+test('a connection has 10 s to deliver its request, also once the server is closing; a delivered request is answered however long it takes', async t => {
+  const f = await fixture(t); const port = f.server.address().port;
+  let arrivals = 0; const arrived = new Promise(resolve => f.server.on('request', () => { if (++arrivals === 2) resolve(); }));
+  // Half-open, as a client that never closes its side: only the server can end this connection.
+  const socket = connectTcp({ host: '127.0.0.1', port, allowHalfOpen: true });
+  socket.on('error', () => {}); socket.resume(); t.after(() => socket.destroy());
+  await new Promise(resolve => socket.once('connect', resolve));
+  const started = Date.now();
+  const ended = new Promise(resolve => { const done = () => resolve(Date.now() - started); socket.once('end', done); socket.once('close', done); });
+  socket.write(`POST /agent/connect HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\n`
+    + 'Content-Length: 1000\r\n\r\n{');
+  // A browser request that arrives whole and whose action takes longer than 10 s to answer.
+  const answered = f.browser('slow'); answered.catch(() => {});
+  await arrived;
+  // As a backend told to stop does: Node stops checking its own request timeouts here.
+  f.server.close();
+  const after = await Promise.race([ended, new Promise(resolve => setTimeout(() => resolve(null), 13_000))]);
+  assert.ok(after !== null && after >= 9_900, `the stalled connection ended after ${after ?? 'more than 13000'} ms`);
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, 10_500 - (Date.now() - started))));
+  f.release();
+  assert.equal((await answered).status, 200, 'the delivered request is answered after more than 10 s');
+});

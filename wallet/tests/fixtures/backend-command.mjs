@@ -67,15 +67,16 @@ export function freePort() {
 }
 
 /**
- * An unauthenticated pairing request to the backend on `port` that sends its headers and the first
- * byte of its body, then waits: a backend told to stop keeps running until the socket is destroyed.
+ * A connection to the backend on `port` that sends `bytes`, by default an unauthenticated pairing
+ * request's headers and the first byte of its body, then waits. A backend told to stop keeps running
+ * until the socket is destroyed, or until it ends the connection 10 s after it opened.
  */
-export async function stalledRequest(t, port) {
+export async function stalledRequest(t, port, bytes = `POST /agent/connect HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n`
+  + 'Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n{') {
   const socket = connect({ host: '127.0.0.1', port });
   socket.on('error', () => {});
   t.after(() => socket.destroy());
   await new Promise((resolve) => socket.once('connect', resolve));
-  socket.write(`POST /agent/connect HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\n`
-    + 'Content-Length: 1000\r\n\r\n{');
+  if (bytes) socket.write(bytes);
   return socket;
 }
