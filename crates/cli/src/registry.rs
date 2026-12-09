@@ -446,10 +446,12 @@ fn load_roots(path: &Path) -> Result<ozpb_toolkit::RegistryTrust> {
     Ok(ozpb_toolkit::registry_trust_from_roots_json(&text, 0)?)
 }
 
+/// A snapshot, change set, signature or checkpoint, refused if any object in it names a key
+/// twice: its maps would keep the last, while the custodian reading the file may take the first.
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    crate::from_json_text(text.as_bytes()).with_context(|| format!("parsing {}", path.display()))
 }
 
 /// Write a new file, never replacing one: a published version or a signature is not something
