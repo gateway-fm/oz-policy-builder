@@ -197,6 +197,20 @@ test('a deployment whose creation was confirmed but has not read back can be con
   assert.deepEqual(f.calls.filter((call) => ['upload', 'deploy-policy', 'unread deploy-policy'].includes(call)),
     ['upload', 'unread deploy-policy', 'deploy-policy']);
 });
+test('a deployment whose upload was confirmed but has not read back can be confirmed again, without uploading twice', async () => {
+  // The code is stored and paid for; the network refuses the step as confirmed but unread.
+  const f = deploymentFixture((value) => { const upload = value.network.upload; value.network.upload = async (...args) => {
+    value.network.upload = upload; await upload(...args); value.network.spentStroops = '1000';
+    throw Object.assign(new Error('wallet network operation refused'), { confirmedUnread: true });
+  }; });
+  const preview = await f.actions['prepare-deploy']({ artifactId: f.artifactId });
+  await assert.rejects(() => f.actions['confirm-deploy']({ id: preview.action.id }), (error) => error.confirmedUnread === true);
+  const again = await f.actions['prepare-deploy']({ artifactId: f.artifactId });
+  const deployed = await f.actions['confirm-deploy']({ id: again.action.id });
+  assert.equal(deployed.policyAddress, f.policy);
+  assert.deepEqual(f.calls.filter((call) => ['upload', 'deploy-policy'].includes(call)), ['upload', 'deploy-policy']);
+  assert.deepEqual(deployed.receipts[0], { status: 'already_stored', wasmHash: f.artifact.wasmHash });
+});
 test('an account creation whose verifier was confirmed but has not read back can be confirmed again; one whose account was stays spent', async () => {
   for (const stage of ['deploy-verifier', 'deploy-account']) {
     const { actions, network, calls, f } = setup();

@@ -514,6 +514,46 @@ test('a node behind this session\'s own upload cannot report that code absent', 
   assert.equal(uploads, 1);
 });
 
+/**
+ * An upload confirmed at ledger 100, read back through the actual code read. Each read takes the next of
+ * `reads` (the last repeats): the node's ledger, and whether it holds the code yet.
+ */
+function uploadFixture(t, reads) {
+  const wasm = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]);
+  const wasmHash = Buffer.from(hash(wasm)).toString('hex');
+  const f = { wasm, wasmHash, reads, uploads: 0, codeReads: 0 };
+  const stored = xdr.LedgerEntryData.contractCode(new xdr.ContractCodeEntry({ ext: xdr.ContractCodeEntryExt.v0(),
+    hash: Buffer.from(wasmHash, 'hex'), code: wasm }));
+  const { network } = networkFixture(t, (stub) => {
+    stub.getLedgerEntries = async (requested) => {
+      const read = f.reads[Math.min(f.codeReads++, f.reads.length - 1)];
+      return { latestLedger: read.ledger, entries: read.found ? [{ key: xdr.LedgerKey.fromXDR(requested.toXDR()), val: stored,
+        lastModifiedLedgerSeq: 100, liveUntilLedgerSeq: 200 }] : [] };
+    };
+  });
+  network.submitOperation = async () => { f.uploads++; return { hash: 'a'.repeat(64), ledger: 100, trust: 'rpc_reported',
+    returnValue: xdr.ScVal.fromXDR(xdr.ScVal.scvBytes(Buffer.from(wasmHash, 'hex')).toXDR()) }; };
+  return { network, f };
+}
+
+test('an upload whose first read-back finds nothing is read again, from a node at or past its receipt', async (t) => {
+  const { network, f } = uploadFixture(t, [{ ledger: 99, found: false }, { ledger: 100, found: true }]);
+  await network.upload(f.wasm, f.wasmHash);
+  assert.equal(f.uploads, 1);
+  assert.equal(f.codeReads, 2);
+});
+
+test('a confirmed upload that does not read back is refused as unread, and its code is not uploaded again', async (t) => {
+  const { network, f } = uploadFixture(t, [{ ledger: 99, found: false }]);
+  await assert.rejects(network.upload(f.wasm, f.wasmHash), (error) => error.confirmedUnread === true);
+  assert.equal(f.codeReads, 5, 'asked a few times');
+  // The deployment's next try asks whether the code is stored: a node behind the upload cannot say no.
+  await assert.rejects(network.codePresent(f.wasmHash), /refused/);
+  f.reads = [{ ledger: 100, found: true }];
+  assert.deepEqual(await network.codePresent(f.wasmHash), { present: true, ledger: 100 });
+  assert.equal(f.uploads, 1);
+});
+
 // The CLI's unsigned installation has ledger bounds and no time bounds. The SDK's builder refuses to
 // build such a transaction, so its enforce-mode assembly must not go through the builder.
 function cliShaped(payer, sequence = '7') {

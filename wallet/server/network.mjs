@@ -19,8 +19,8 @@ export const MAX_FEE_STROOPS = 10_000_000;
  * operator's setting.
  */
 export const MAX_UPLOAD_FEE_STROOPS = 150_000_000;
-/** Reads of a new contract's instance after its confirmed creation, two seconds apart, before the step is refused. */
-const CREATION_READBACK_ATTEMPTS = 5;
+/** Reads of what a confirmed upload or creation left, two seconds apart, before the step is refused. */
+const READBACK_ATTEMPTS = 5;
 /**
  * Refusals the page can explain: the endpoint serves another network, or another protocol than 30;
  * a transaction above the per-transaction fee cap or the session spend cap; an operator's fee payer,
@@ -1147,23 +1147,38 @@ export class WalletNetwork {
     this.#unread.delete(key);
     return created;
   }
-  /** A new instance, from a node at or past `receiptLedger`: a lagging node that does not hold it yet is asked again, a few times. */
-  async #instanceAfter(contractId, wasmHash, receiptLedger) {
-    for (let attempt = 1; attempt <= CREATION_READBACK_ATTEMPTS; attempt++) {
+  /** A new instance, from a node at or past `receiptLedger`. */
+  #instanceAfter(contractId, wasmHash, receiptLedger) {
+    return this.#readBack(receiptLedger, async () => (await this.requireInstance(contractId, wasmHash)).instanceLedger);
+  }
+  /**
+   * What a confirmed write left, read from a node at or past `receiptLedger` (`read` returns the node's
+   * ledger): a lagging node that does not hold it yet is asked again, a few times. Still unread, the write
+   * is refused with `confirmedUnread`.
+   */
+  async #readBack(receiptLedger, read) {
+    for (let attempt = 1; attempt <= READBACK_ATTEMPTS; attempt++) {
       if (attempt > 1) await this.#pause(2000);
       try {
-        if ((await this.requireInstance(contractId, wasmHash)).instanceLedger >= receiptLedger) return;
+        if (await read() >= receiptLedger) return;
       } catch { /* not held yet, or not answered: asked again */ }
     }
     throw Object.assign(new Error('wallet network operation refused; inspect the local journal before retrying'), { confirmedUnread: true });
   }
+  /**
+   * Uploads `wasm` and reads its code back from a node at or past the ledger that included the upload.
+   * Code confirmed but not read back is refused with `confirmedUnread`. Either way, this session then asks
+   * only nodes at or past that upload whether the code is stored (`codePresent`): a lagging node cannot
+   * have it uploaded again.
+   */
   async upload(wasm, wasmHash) {
     if (!Buffer.isBuffer(wasm) || wasm.length > 2 * 1024 * 1024 || digest(wasm) !== wasmHash) refuse();
     const receipt = await this.submitOperation(Operation.uploadContractWasm({ wasm }), 'upload-policy');
     // Decoded XDR wraps Bytes: the stored hash is its `value`.
     if (receipt.returnValue.type !== 'scvBytes' || Buffer.from(receipt.returnValue.bytes.value).toString('hex') !== wasmHash) refuse();
-    this.#uploaded.set(wasmHash, Math.max(ledger(receipt.ledger), this.#uploaded.get(wasmHash) ?? 0));
-    await this.requireCode(wasmHash);
+    const included = ledger(receipt.ledger);
+    this.#uploaded.set(wasmHash, Math.max(included, this.#uploaded.get(wasmHash) ?? 0));
+    await this.#readBack(included, async () => (await this.requireCode(wasmHash)).ledger);
     return receipt;
   }
 }

@@ -351,15 +351,16 @@ cannot spend the per-transaction cap. Such a refusal, like a cap's, signs, journ
 nothing and leaves no submission uncertain, so the session can still write: an account creation, a
 policy deployment or an installation refused before anything was signed can be confirmed again once
 the account is funded (the installation once the entry released for it has expired). Nothing
-already done is paid for twice: a deployment whose upload had returned does not upload the code
+already done is paid for twice: a deployment whose upload was confirmed does not upload the code
 again, and its new preview finds the code stored and leaves the upload out of the session cap and
 the account check. If that code becomes unavailable before confirmation, the wallet requires a
 new upload preview and consent. An account creation whose verifier had been created reuses it once it reads
 back with the pinned code from a node at or past its creation (the verifier holds no credential; the
 account's signer names it); until then the try is refused before anything is sent, and no second
-verifier is created. A
-created contract is read back from a node at or past the ledger that included its creation, asked
-again a few times while the node lags. A verifier or policy that still does not read back is kept
+verifier is created. Uploaded
+code and a created contract are read back from a node at or past the ledger that included them, asked
+again a few times while the node lags. A deployment whose upload still does not read back can be
+confirmed again and does not upload the code twice. A verifier or policy that still does not read back is kept
 for the session: confirming the account creation or the deployment again reads that contract back
 instead of creating another, and the code the deployment uploaded is looked up only from a node at
 or past that upload, so a lagging node cannot have it uploaded again. An account that does not read

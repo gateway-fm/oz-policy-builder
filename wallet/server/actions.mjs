@@ -649,10 +649,10 @@ export function createWalletActions({ session, toolchain, network, native = null
       return session.consume(input.id, 'deploy', async ({ artifactId, uploadAllowed }) => {
         if (attemptedArtifacts.has(artifactId)) refuse();
         attemptedArtifacts.add(artifactId);
-        // Refused before anything left (no funded payer, a cap), or after a creation confirmed but not read
-        // back (the network keeps it and reads it back instead of creating another), the artifact may be
-        // deployed again. A creation refused that way after its upload returned finds the code stored and
-        // does not upload it twice: a node behind that upload cannot report the code absent
+        // Refused before anything left (no funded payer, a cap), or after an upload or a creation was
+        // confirmed but not read back (the network keeps a creation and reads it back instead of creating
+        // another), the artifact may be deployed again. The next try finds code this session uploaded
+        // stored and does not upload it twice: a node behind that upload cannot report the code absent
         // (`codePresent`). Creation reads the code back by its hash either way.
         const attempt = oneAttempt();
         try {
