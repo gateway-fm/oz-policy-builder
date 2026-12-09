@@ -1302,9 +1302,13 @@ a network, and the harness reuses the same fixture adapters.
   canonical hashing), canonical XDR bytes wherever an XDR form exists, JCS-style canonical
   JSON elsewhere, `#[serde(deny_unknown_fields)]` on every closed schema.
 
-**Errors.** Library crates use `thiserror` enums marked `#[non_exhaustive]`; the stable
-machine-readable `E_*` codes live once in `api-types`, with `From` conversions applied at
-the shell boundary only. `anyhow` is permitted in binaries, banned in libraries. Panicking
+**Errors.** Library crates use `thiserror` enums, exhaustive inside the workspace on purpose:
+the crates share one version and ship together, so a variant added to an error makes the
+compiler point at every `match` in another crate that must now decide what it means, where
+`#[non_exhaustive]` would let that match's wildcard arm take it unseen. The exception is the
+wire's `ErrorCode`, which clients outside the workspace match, and which grows by codes they
+must expect. The stable machine-readable `E_*` codes live once in `api-types`, with `From`
+conversions applied at the shell boundary only. `anyhow` is permitted in binaries, banned in libraries. Panicking
 is a *contract-template mechanism* (Soroban rejection semantics) and a bug everywhere else —
 clippy's `unwrap_used`/`expect_used` lints are `deny` in core crates.
 
