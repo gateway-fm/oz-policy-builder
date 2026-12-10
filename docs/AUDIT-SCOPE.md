@@ -440,7 +440,8 @@ shipped grant shape, each with its deviations, are in the
     whole, up to 24 MiB, into a generic JSON value before it is checked, which for an answer of
     small values can occupy roughly sixteen times its size while it is parsed; the endpoint is
     the operator's choice, and no per-method bound is set.
-12. **Accepted advisories.** RUSTSEC-2026-0387 is accepted temporarily, with an expiry
+12. **Accepted advisories.** RUSTSEC-2026-0387 and RUSTSEC-2026-0620 are accepted temporarily,
+    each with an expiry, the second only for builds with a stable compiler
     ([SECURITY-EXCEPTIONS.md](SECURITY-EXCEPTIONS.md)); `deny.toml` ignores two unmaintained
     notices with no vulnerability, each with its reason.
 13. **Static-analysis items marked not exploitable** in [SAST-TRIAGE.md](SAST-TRIAGE.md): the
@@ -546,10 +547,12 @@ bash scripts/mutation-test.sh
 ```
 
 **What the gates do not scan.** Vulnerability scanning of dependencies rests on two things:
-`cargo-deny`'s RustSec advisory check over the toolkit, contracts and native execution lockfiles
-and the four standalone policy lockfiles (run by `scripts/check-licenses.sh` in CI and during
-release verification), and Aikido's scanning of this repository, whose static-analysis and leaked-secret
-items are triaged in [SAST-TRIAGE.md](SAST-TRIAGE.md) and whose dependency advisories the
+`cargo-deny`'s RustSec advisory check over the lockfiles of the three Rust workspaces (the
+toolkit, `contracts/` and `execution-runtime/`) and the one every generated policy embeds
+(`contracts/golden-transfer-policy/Cargo.lock`, which the other single-policy lockfiles must
+match; `scripts/check-licenses.sh`, run in CI and by the release gate), and Aikido's scanning of
+this repository, whose static-analysis and leaked-secret items are triaged in
+[SAST-TRIAGE.md](SAST-TRIAGE.md) and whose dependency advisories the
 [v1.0.0 notes](release-notes/v1.0.0.md#security) record. CI installs the npm packages with
 `--no-audit`, and no workflow runs `npm audit` or fails on an npm advisory; no workflow scans the
 published container images. A known vulnerability in an npm dependency or in an image's base

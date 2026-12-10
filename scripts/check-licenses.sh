@@ -3,8 +3,9 @@
 #
 # Enforces the RFP's "open source, permissive license" requirement across the ENTIRE
 # dependency tree — our own crates (Apache-2.0 OR MIT) plus every transitive dependency — for
-# the toolkit, on-chain contracts and native execution workspaces. Also verifies crates
-# come only from allowed sources and flags known security advisories. Config: deny.toml.
+# the toolkit, on-chain contracts and native execution workspaces, and for the lockfile every
+# generated policy embeds. Also verifies crates come only from allowed sources and flags known
+# security advisories. Config: deny.toml.
 #
 # licenses/bans/sources are deterministic and offline. The advisory check needs the RustSec
 # database (network), and this release/CI gate fails closed when that database cannot be checked.
@@ -12,8 +13,28 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Validate the exception inventories and discover all audit inputs before calling cargo-deny.
-standalone_locks=$(python3 scripts/check-advisory-exception.py --list-standalone-locks)
+# Check each accepted advisory's expiry, reviewed inventories and applicability before any is ignored.
+python3 scripts/check-advisory-exception.py
+
+# Every generated policy embeds contracts/golden-transfer-policy/Cargo.lock with only its root
+# package renamed (codegen's emit_lockfile), and the other committed single-policy crates must
+# carry exactly that file, so the passes over the generated lockfile below speak for all of them.
+python3 -I - <<'PY'
+import pathlib, sys, tomllib
+
+def root_line(crate):
+    return 'name = "%s"\n' % tomllib.loads((crate / "Cargo.toml").read_text())["package"]["name"]
+
+generated = pathlib.Path("contracts/golden-transfer-policy")
+text = (generated / "Cargo.lock").read_text()
+line = root_line(generated)
+if text.count(line) != 1:
+    sys.exit(f"{generated}/Cargo.lock: its root package line {line.strip()!r} must appear exactly once")
+for lock in sorted(pathlib.Path("contracts").glob("*/Cargo.lock")):
+    if lock.parent != generated and lock.read_text() != text.replace(line, root_line(lock.parent)):
+        sys.exit(f"{lock} differs from {generated}/Cargo.lock in more than its root package name; "
+                 "generated policies embed that lockfile, so copy it and rename the root package")
+PY
 
 # Pinned: advisory-database handling and lint defaults are part of this gate's meaning, so a
 # different version can legitimately produce a different verdict. CI installs exactly this one.
@@ -26,20 +47,6 @@ fi
 HAVE=$(cargo deny --version 2>/dev/null | awk '{print $2}')
 if [ "$HAVE" != "$EXPECTED_DENY_VERSION" ]; then
     echo "  note: cargo-deny ${HAVE} (CI pins ${EXPECTED_DENY_VERSION}); verdicts may differ"
-fi
-
-# Cargo --locked applies to the resolved workspace. Refuse an orphan lockfile
-# if Cargo would actually check a parent workspace's lockfile.
-if [[ -n "$standalone_locks" ]]; then
-    while IFS= read -r lockfile; do
-        manifest="${lockfile%Cargo.lock}Cargo.toml"
-        expected="$(cd "$(dirname "$manifest")" && pwd -P)/Cargo.toml"
-        workspace=$(cargo locate-project --workspace --manifest-path "$manifest" --message-format plain)
-        if [[ "$workspace" != "$expected" ]]; then
-            echo "$manifest: Cargo resolved a different workspace manifest: $workspace" >&2
-            exit 1
-        fi
-    done <<< "$standalone_locks"
 fi
 
 echo "== toolkit workspace: licenses · bans · sources =="
@@ -60,39 +67,31 @@ echo "== native execution workspace: licenses · bans · sources =="
 cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check licenses bans sources \
     -A license-not-encountered -A license-exception-not-encountered
 
+echo "== lockfile every generated policy embeds: licenses · bans · sources =="
+# Excluded from the contracts workspace and resolved on its own, so its versions can differ from
+# contracts/Cargo.lock even though `differential` builds the same crate there.
+cargo deny --locked --manifest-path contracts/golden-transfer-policy/Cargo.toml --config deny.toml \
+    check licenses bans sources -A license-not-encountered -A license-exception-not-encountered
+
 echo "== security advisories (RustSec; all workspaces; fail closed) =="
 # Runs over all workspaces — contracts and native execution have separate
-# Soroban SDK dependency graphs. Collect every advisory result before returning a failure so
-# one affected workspace cannot hide findings in the other lockfiles.
-# Two shared ignores belong to the Soroban trees (the temporary crypto-bigint exception and
-# an unmaintained build-time macro crate), so this run cannot match them; it is the
-# shared-config artefact above, silenced on the side that does not own them. The contracts
-# run below keeps the warning, which is where a stale Soroban ignore would surface.
+# Soroban SDK dependency graphs. A missing/unreachable database is not evidence that the dependency
+# tree is safe, so cargo-deny's non-zero verdict is propagated unchanged.
+# Three shared ignores belong to the Soroban trees (the temporary crypto-bigint and
+# curve25519-dalek exceptions and an unmaintained build-time macro crate), so this run cannot
+# match them; it is the shared-config artefact above, silenced on the side that does not own
+# them. The contracts run below keeps the warning, which is where a stale Soroban ignore would
+# surface.
 # The chrono ignore (RUSTSEC-2026-0543) is the reverse: it belongs to this toolkit tree,
 # reached through rmcp, so the contracts run always warns that it was not detected there —
 # expected, not a stale entry. Silencing the warning here means nothing reports the chrono
 # ignore going stale: re-check it by hand on every rmcp upgrade, as its entry in deny.toml says.
-advisory_status=0
-cargo deny --locked check advisories -A advisory-not-detected || advisory_status=$?
-cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories || advisory_status=$?
-cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories \
-    -A advisory-not-detected || advisory_status=$?
-
-# Generated policy crates are standalone workspaces. Their committed locks also
-# govern the inputs a consumer gets when building those policies independently.
-if [[ -n "$standalone_locks" ]]; then
-    while IFS= read -r lockfile; do
-        manifest="${lockfile%Cargo.lock}Cargo.toml"
-        echo "== standalone policy: $lockfile =="
-        cargo deny --locked --manifest-path "$manifest" --config deny.toml check licenses bans sources \
-            -A license-not-encountered -A license-exception-not-encountered
-        cargo deny --locked --manifest-path "$manifest" --config contracts/deny-standalone.toml check advisories \
-            || advisory_status=$?
-    done <<< "$standalone_locks"
-fi
-
-if [[ "$advisory_status" -ne 0 ]]; then
-    exit "$advisory_status"
-fi
+cargo deny --locked check advisories -A advisory-not-detected
+cargo deny --locked --manifest-path contracts/Cargo.toml --config deny.toml check advisories
+cargo deny --locked --manifest-path execution-runtime/Cargo.toml --config deny.toml check advisories -A advisory-not-detected
+# The contracts run above is where a stale Soroban ignore surfaces; this one silences it like the
+# native run, since the toolkit's chrono ignore is never detected here either.
+cargo deny --locked --manifest-path contracts/golden-transfer-policy/Cargo.toml --config deny.toml \
+    check advisories -A advisory-not-detected
 
 echo "LICENSE & SUPPLY-CHAIN GATE PASSED"

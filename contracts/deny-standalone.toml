@@ -1,9 +1,0 @@
-# Advisory policy for independently built policies. The expiry and reviewed lock
-# inventories in scripts/advisory-exception.json apply to both entries.
-[advisories]
-version = 2
-yanked = "deny"
-ignore = [
-    { id = "RUSTSEC-2026-0387", reason = "temporary acceptance for the reviewed Soroban native dependency inventory through 2026-12-10" },
-    { id = "RUSTSEC-2024-0436", reason = "unmaintained build-time Soroban macro dependency in the reviewed inventory through 2026-12-10" },
-]
