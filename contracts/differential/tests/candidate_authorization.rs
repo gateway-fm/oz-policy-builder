@@ -47,9 +47,9 @@ const AMOUNT: i128 = 500_000_000;
 const EXPECTED_TARGET_HASH: &str =
     "075c0e31d154fb52bb4d2c6bc85c6086cce851437a776bc4a3537fd94cb1f86a";
 const EXPECTED_POLICY_HASH: &str =
-    "03f5e8014d3aefda64ab830c58e7a124211e432ddb5363653dd71acf4c08afba";
+    "0a56773fa0e294cc1d26811567ef8ed3f0f67b9f391734970d661120f1a78ca0";
 /// Generated policy error for a context that no accepted call tuple admits.
-const NO_TUPLE_MATCHED: u32 = 6;
+const NO_TUPLE_MATCHED: u32 = 3905;
 
 fn sdk_scval<T: IntoVal<Env, Val>>(env: &Env, value: T) -> sdk_xdr::ScVal {
     <sdk_xdr::ScVal as sdk_xdr::ReadXdr>::from_xdr(

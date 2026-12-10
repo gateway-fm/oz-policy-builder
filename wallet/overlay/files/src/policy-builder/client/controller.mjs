@@ -707,7 +707,7 @@ export class WalletController {
       const result = await this.#request('try-grant-again', { installationId: installation.installationId, capabilityId: delegate.capabilityId });
       await this.#status().catch(() => {});
       const repeat = result?.repeat;
-      const denied = repeat?.outcome === 'deny' && repeat.reason === 'call_count_exceeded' && repeat.code === 7 && repeat.submitted === false
+      const denied = repeat?.outcome === 'deny' && repeat.reason === 'call_count_exceeded' && repeat.code === 3906 && repeat.submitted === false
         && repeat.usedBy === grantUse.transactionHash;
       const failed = repeat?.outcome === 'failed' && typeof repeat.reason === 'string';
       if (!denied && !failed) throw refused();

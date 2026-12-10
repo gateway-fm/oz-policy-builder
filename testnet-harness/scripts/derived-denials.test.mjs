@@ -152,7 +152,7 @@ test('a denial attributed to the wrong enforcer fails the run', async () => {
   const journal = h.read().derived_denials;
   assert.equal(journal.status, 'incomplete');
   const failed = journal.cases.find((c) => c.id === 'case-7');
-  assert.deepEqual(failed.expected, { enforcer: GENERATED, code: 6 });
+  assert.deepEqual(failed.expected, { enforcer: GENERATED, code: 3905 });
   assert.deepEqual(failed.observed, { result: 'deny', enforcer: SPENDING, code: 3221 });
   assert.equal(failed.status, 'unattributed_denial');
 
@@ -213,11 +213,11 @@ function predictFromOperation(operation) {
   const addresses = signers.map((e) => Address.fromScAddress(e.key.vec[1].address).toString());
   if (contract !== NATIVE_SAC) return { enforcer: ACCOUNT, code: 3002 };
   if (addresses.some((a) => a !== DELEGATE)) return { enforcer: ACCOUNT, code: 3016 };
-  if (addresses.length === 0) return { enforcer: GENERATED, code: 1 };
+  if (addresses.length === 0) return { enforcer: GENERATED, code: 3900 };
   const [from, to, amount] = call.args;
   const exact = Address.fromScVal(from).toString() === ACCOUNT && Address.fromScVal(to).toString() === MERCHANT
     && scValToNative(amount) === 10000000n;
-  return exact ? { permit: true } : { enforcer: GENERATED, code: 6 };
+  return exact ? { permit: true } : { enforcer: GENERATED, code: 3905 };
 }
 
 test('W2 replays its ten live denials and lists every offline class with its reason', () => {
@@ -261,12 +261,12 @@ test('W2 predictions follow the live policy order, including the spending policy
   const expect = (order) => Object.fromEntries(p.denials.map((d) => [d.id, predictEnforcer(d, rule, order, ACCOUNT)]));
   const g = (code) => ({ enforcer: GENERATED, code }), s = (code) => ({ enforcer: SPENDING, code });
   const a = (code) => ({ enforcer: ACCOUNT, code });
-  assert.deepEqual(expect([generated, spending]), { 'case-1': a(3002), 'case-5': g(6), 'case-7': g(6), 'case-8': g(6),
-    'case-9': g(6), 'case-10': g(6), 'case-11': g(6), 'case-15': g(1), 'case-16': a(3016), 'case-18': a(3016) });
+  assert.deepEqual(expect([generated, spending]), { 'case-1': a(3002), 'case-5': g(3905), 'case-7': g(3905), 'case-8': g(3905),
+    'case-9': g(3905), 'case-10': g(3905), 'case-11': g(3905), 'case-15': g(3900), 'case-16': a(3016), 'case-18': a(3016) });
   // Spending first: amounts above its limit and the empty signer set are its own refusals; a
   // smaller amount or another recipient passes it and reaches the generated policy.
-  assert.deepEqual(expect([spending, generated]), { 'case-1': a(3002), 'case-5': g(6), 'case-7': s(3221), 'case-8': g(6),
-    'case-9': s(3221), 'case-10': g(6), 'case-11': s(3221), 'case-15': s(3223), 'case-16': a(3016), 'case-18': a(3016) });
+  assert.deepEqual(expect([spending, generated]), { 'case-1': a(3002), 'case-5': g(3905), 'case-7': s(3221), 'case-8': g(3905),
+    'case-9': s(3221), 'case-10': g(3905), 'case-11': s(3221), 'case-15': s(3223), 'case-16': a(3016), 'case-18': a(3016) });
   assert.deepEqual(predictEnforcer(p.originals[0], rule, [spending, generated], ACCOUNT), { permit: true });
 });
 
@@ -326,12 +326,12 @@ test('W1 realizes the other pool function as its stand-in and predicts FunctionN
   assert.equal(fn.fn, 'submit');
   assert.equal(fn.contract, PROTOCOL_TARGETS.blend_pool);
   const order = [{ address: GENERATED, kind: 'generated' }];
-  assert.deepEqual(predictEnforcer(fn, rule, order, ACCOUNT), { enforcer: GENERATED, code: 5 });
+  assert.deepEqual(predictEnforcer(fn, rule, order, ACCOUNT), { enforcer: GENERATED, code: 3904 });
   const recipient = p.denials.find((d) => d.class === 'different_address_arg');
   // The claim's `to`, not its authorizing `from`, is replaced.
   assert.equal(Address.fromScVal(recipient.args[0]).toString(), ACCOUNT);
   assert.notEqual(Address.fromScVal(recipient.args[2]).toString(), ACCOUNT);
-  assert.deepEqual(predictEnforcer(recipient, rule, order, ACCOUNT), { enforcer: GENERATED, code: 6 });
+  assert.deepEqual(predictEnforcer(recipient, rule, order, ACCOUNT), { enforcer: GENERATED, code: 3905 });
 });
 
 test('signer payloads name only what each case authenticates, in host key order', async () => {
@@ -408,10 +408,10 @@ const exceptCase7 = (answer) => (operation) => {
 };
 
 test('only the predicted enforcer with the predicted code counts as an attributed denial', async () => {
-  // case-7 (amount + 1) is predicted as the generated policy's #6 with that policy first.
+  // case-7 (amount + 1) is predicted as the generated policy's NoTupleMatched with that policy first.
   for (const [name, answer] of [
-    ['right enforcer, wrong code', { result: 'deny', error: denialText(ACCOUNT, GENERATED, 7) }],
-    ['right code, wrong enforcer', { result: 'deny', error: denialText(ACCOUNT, SPENDING, 6) }],
+    ['right enforcer, wrong code', { result: 'deny', error: denialText(ACCOUNT, GENERATED, 3906) }],
+    ['right code, wrong enforcer', { result: 'deny', error: denialText(ACCOUNT, SPENDING, 3905) }],
     ['the account, not a policy', { result: 'deny', error: denialText(ACCOUNT, ACCOUNT, 6) }],
     ['an unrelated host error', { result: 'deny', error: 'HostError: Error(Storage, MissingValue)' }],
   ]) {
@@ -426,7 +426,7 @@ test('only the predicted enforcer with the predicted code counts as an attribute
 
 test('a denied original fails the run and is not recorded as permitted', async () => {
   const h = harness('w2', { observe: (_op, n) => (n === 1
-    ? { result: 'deny', error: denialText(ACCOUNT, GENERATED, 6) } : faithful(ACCOUNT, predictFromOperation)(_op)) });
+    ? { result: 'deny', error: denialText(ACCOUNT, GENERATED, 3905) } : faithful(ACCOUNT, predictFromOperation)(_op)) });
   await assert.rejects(runDerivedDenials(h.dir, h.deps), /case-0: unexpected_denial; the recorded original must permit/);
   const journal = h.read().derived_denials;
   assert.deepEqual(journal.originals.map((o) => [o.id, o.status]), [['case-0', 'unexpected_denial']]);

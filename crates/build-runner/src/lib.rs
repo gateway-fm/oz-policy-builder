@@ -2116,7 +2116,7 @@ mod tests {
                 spec_hash: sha256(b"spec"),
                 registry_snapshot: sha256(b"registry"),
                 rule_index: 0,
-                template_family: "policy-templates/scope@1",
+                template_family: ozpb_codegen::EMITTED_FAMILY,
                 pins: &pins,
             };
             match build_stub(&request) {
@@ -2137,7 +2137,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         assert!(
@@ -2183,7 +2183,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         // The stub's builder name, because the wasm here is two placeholder byte strings and the
@@ -2662,7 +2662,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         assert!(matches!(
@@ -2770,7 +2770,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         manifest_for(&request, wasm, toolchain)
@@ -3023,7 +3023,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         let stub = build_stub(&request).expect("the hermetic stub must still build");
@@ -3047,7 +3047,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         let config = BuildConfig {
@@ -3099,7 +3099,7 @@ mod tests {
                 spec_hash: sha256(b"spec"),
                 registry_snapshot: sha256(b"registry"),
                 rule_index: 0,
-                template_family: "policy-templates/scope@1",
+                template_family: ozpb_codegen::EMITTED_FAMILY,
                 pins: &pins,
             };
             build(&request, &config)
@@ -3198,7 +3198,7 @@ mod tests {
             spec_hash: sha256(b"golden-spec"),
             registry_snapshot: sha256(b"golden-registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         let config = BuildConfig {
@@ -3359,7 +3359,7 @@ mod tests {
                 spec_hash: spec.hash(),
                 registry_snapshot: spec.spec().registry_snapshot,
                 rule_index: 0,
-                template_family: "policy-templates/scope@1",
+                template_family: ozpb_codegen::EMITTED_FAMILY,
                 pins: &pins,
             };
             let artifact = build_local(&request, &config)
@@ -3558,7 +3558,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         let config = BuildConfig {
@@ -3601,7 +3601,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         let config = BuildConfig {
@@ -3778,7 +3778,7 @@ mod tests {
             spec_hash: sha256(b"spec"),
             registry_snapshot: sha256(b"registry"),
             rule_index: 0,
-            template_family: "policy-templates/scope@1",
+            template_family: ozpb_codegen::EMITTED_FAMILY,
             pins: &pins,
         };
         for shared in [false, true] {

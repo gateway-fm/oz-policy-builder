@@ -167,9 +167,11 @@ the address, ledger, name, and limits with the user's choices before calling the
   minimum) is a cap and needs it too. Any other range needs no acknowledgement. On such a range,
   a floor or `"any_value"` the acknowledgement is refused as contradictory: leave it out (absent
   reads as `false`).
-- A range is declared by development registry version 7 and later. Under an older snapshot
-  synthesis refuses it with `E_UNSUPPORTED_PATTERN` naming `range_i128`; say so, and do not
-  substitute a cap without asking.
+- A range is declared by the entry of `policy-templates/scope@2`, the family synthesis renders,
+  which development registry version 8 and later carry. Under a snapshot whose entry does not
+  declare it, synthesis refuses it with `E_UNSUPPORTED_PATTERN` naming `range_i128`; under one
+  older than version 8 there is no such entry, and synthesis refuses the family
+  (`E_UNREGISTERED_TEMPLATE`). Say so, and do not substitute a cap without asking.
 - `spending_limit` is `null` or
   `{"limit":"500000000","period_ledgers":120960}` for a supported SEP-41 transfer.
   If non-null, also set the outer `SynthesizeInput.spending_limit_capability` to `"pinned"`.

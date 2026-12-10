@@ -161,7 +161,7 @@ change every hash.
 `Symbol`'s charset and 32-byte limit is useful — it fails loudly on a name no `ScVal` could
 carry, which is why `$schema` had to be renamed. A map *key* here is data: registry snapshots are
 keyed by 64-character hex hashes, recording bundles by 56-character strkeys, templates by names
-like `policy-templates/scope@1`. None of those is a legal `Symbol`, so keys are encoded by the
+like `policy-templates/scope@2`. None of those is a legal `Symbol`, so keys are encoded by the
 ordinary rules, which makes them `String`s.
 
 **Wide integers are strings in JSON and integers here.** Recorded nonces, recorded `i128` and
@@ -207,7 +207,7 @@ the ordinary rules:
 | Field | Value |
 |---|---|
 | `codegen_version` | `U32`, currently 1 |
-| `template_family` | the rule's generated-policy family, e.g. `policy-templates/scope@1` |
+| `template_family` | the rule's generated-policy family, e.g. `policy-templates/scope@2` |
 | `target` | the rule's `context.contract` strkey, as a string |
 | `valid_until` | the rule's `valid_until.ledger`, as an `Option` of `U32` |
 | `predicate` | `authorization.kind` as the spec serializes it: `any_of`, `all_of`, `{"threshold": {"n": …}}`, `any_of_current_rule_signers` |

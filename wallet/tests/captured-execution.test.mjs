@@ -193,7 +193,7 @@ test('a captured report passes only with exact balances, counter, nonces and pol
   assert.deepEqual(layer.evidence.cases, CASE_IDS);
   assert.equal(layer.evidence.caseResults.length, 3);
   assert.equal(layer.evidence.caseResults[1].refusedBy, 'policy');
-  assert.equal(layer.evidence.caseResults[1].refusalCode, 6);
+  assert.equal(layer.evidence.caseResults[1].refusalCode, 3905);
   assert.equal(layer.evidence.caseResults[1].stateUnchanged, true);
   assert.equal(layer.evidence.complete, false);
   assert.ok(Object.isFrozen(layer));

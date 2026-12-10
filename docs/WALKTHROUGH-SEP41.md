@@ -68,7 +68,8 @@ Before those controls, `derived-denials.mjs` replays this spec's own layer-1 sui
 installed rule ([Derived denials](../testnet-harness/README.md#derived-denials)). The recorded
 transfer must be permitted in simulation, and every live-realizable deny case must be refused
 by the enforcer its class predicts, read from the live rule's policy order. That is the
-generated policy's `#6` or `#1`, the spending policy's `3221` or `3223` where it runs first and
+generated policy's `#3905` or `#3900` (template family `policy-templates/scope@2`; runs against
+`policy-templates/scope@1` policies show `#6` and `#1`), the spending policy's `3221` or `3223` where it runs first and
 refuses first, or the account's `3002`/`3016`. For this spec that is ten cases: another token (the funded
 control token stands in for the suite's undeployed address), another merchant, five amounts and
 three signer sets. The spending policy must still be unexercised, so the replay runs before any

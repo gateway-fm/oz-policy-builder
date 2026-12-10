@@ -337,13 +337,13 @@ fn generated_golden_denials_preserve_the_expected_reason() {
         // generated policy. Account refusals use this native account library's error numbers.
         let expected_code = match case.class {
             MutationClass::DifferentContract => Some(3002), // UnvalidatedContext
-            MutationClass::DifferentFunction => Some(5),    // FunctionNotAllowed
+            MutationClass::DifferentFunction => Some(3904), // FunctionNotAllowed
             MutationClass::ArgEquality
             | MutationClass::NumericBoundary
             | MutationClass::DifferentAddressArg
             | MutationClass::ArgArity
-            | MutationClass::TypeConfusion => Some(6), // NoTupleMatched
-            MutationClass::ZeroSigners => Some(1),          // ZeroSigners
+            | MutationClass::TypeConfusion => Some(3905), // NoTupleMatched
+            MutationClass::ZeroSigners => Some(3900),       // ZeroSigners
             MutationClass::WrongSigner => Some(3016),       // UnauthorizedSigner
             MutationClass::SignerBoundary
                 if !case.expect_permit
@@ -362,20 +362,20 @@ fn generated_golden_denials_preserve_the_expected_reason() {
                     .first()
                     .expect("strict-set cases retain the golden delegate");
                 if case.context.rule_live_signers.contains(authenticated) {
-                    Some(3) // SignerSetDiverged: the delegate still matches a grown live set.
+                    Some(3902) // SignerSetDiverged: the delegate still matches a grown live set.
                 } else {
                     Some(3016) // UnauthorizedSigner for a swapped live signer set.
                 }
             }
             MutationClass::TimeBoundary if !case.expect_permit => Some(3002),
-            MutationClass::MissingState => Some(8), // MissingState
+            MutationClass::MissingState => Some(3907), // MissingState
             MutationClass::CallCountBoundary
                 if case
                     .context
                     .call_count_so_far
                     .is_some_and(|used| used >= *max_calls) =>
             {
-                Some(7) // CallCountExceeded
+                Some(3906) // CallCountExceeded
             }
             _ => None,
         };
@@ -432,7 +432,7 @@ fn unknown_signer_keeps_one_address_across_install_and_authorization() {
     // the predicate, rather than the account rejecting an unrelated address.
     assert_eq!(
         run_case(&case),
-        Err(soroban_sdk::Error::from_contract_error(2))
+        Err(soroban_sdk::Error::from_contract_error(3901))
     );
 }
 
@@ -474,7 +474,7 @@ fn generated_suite_commits_permits_and_rolls_back_a_later_denial() {
     // must roll back the first counter increment, rather than consume one call.
     assert_eq!(
         authorize(&world, &[original, wrong_function]),
-        Err(soroban_sdk::Error::from_contract_error(5)),
+        Err(soroban_sdk::Error::from_contract_error(3904)),
         "the changed function must reach the generated policy and return FunctionNotAllowed"
     );
     assert_eq!(
@@ -493,7 +493,7 @@ fn generated_suite_commits_permits_and_rolls_back_a_later_denial() {
     }
     assert_eq!(
         authorize(&world, &[original]),
-        Err(soroban_sdk::Error::from_contract_error(7)),
+        Err(soroban_sdk::Error::from_contract_error(3906)),
         "call N+1 must return CallCountExceeded"
     );
     assert_eq!(
@@ -549,7 +549,7 @@ fn later_policy_denial_rolls_back_an_earlier_policy_counter() {
     set_policy_call_count(&world, &later_policy, Some(*max_calls));
     assert_eq!(
         authorize(&world, &[&original]),
-        Err(soroban_sdk::Error::from_contract_error(7)),
+        Err(soroban_sdk::Error::from_contract_error(3906)),
         "the later policy must return CallCountExceeded"
     );
     assert_eq!(
@@ -643,7 +643,7 @@ fn overlapping_counted_rules_multiply_aggregate_authority() {
     for id in [first_rule.id, second_rule.id] {
         assert_eq!(
             authorize_on_rule(&world, &[&original], id),
-            Err(soroban_sdk::Error::from_contract_error(7)),
+            Err(soroban_sdk::Error::from_contract_error(3906)),
             "rule {id} must independently deny call N+1"
         );
         assert_eq!(

@@ -60,7 +60,7 @@ fn request_for(hash: Hash32) -> SynthesizeInput {
     )
     .with_contract_executables(observations);
     let recording = record_snapshot(&snapshot, RecordOptions::default()).unwrap();
-    let mut snapshot = dev::account_advisory_successor(ozpb_domain::NetworkId::from_passphrase(
+    let mut snapshot = dev::scope_v2_template_successor(ozpb_domain::NetworkId::from_passphrase(
         TESTNET_PASSPHRASE,
     ))
     .unwrap();
@@ -85,7 +85,7 @@ fn request_for(hash: Hash32) -> SynthesizeInput {
         ),
         decisions: serde_json::to_value(decisions).unwrap(),
         spending_limit_capability: None,
-        template_family: "policy-templates/scope@1".into(),
+        template_family: "policy-templates/scope@2".into(),
     }
 }
 

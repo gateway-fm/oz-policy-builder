@@ -9,7 +9,7 @@
   },
   "name": "blend-claim-fixture",
   "network_id": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472",
-  "registry_snapshot": "8874c4e03f7dd47d2cdc197e56f4317a5c8edb69e8571a3df383bd15f17b48eb",
+  "registry_snapshot": "b68db157fc749f76f4f7cb8a30ca4ddad80134e69a08f24be5bf618626b3824a",
   "rules": [
     {
       "allowed_calls": [
@@ -73,9 +73,9 @@
       "policies": [
         {
           "generated": {
-            "capability_schema": "15fbc6fa21090cba820dc97afbf9a0b2f4402016646dae87a2ec8a3839d17e61",
+            "capability_schema": "dc0077f15384c5488892d405162c196ff3b708e46f565a79d3b6ad12fde7019e",
             "kind": "gen:scope+count",
-            "template_family": "policy-templates/scope@1"
+            "template_family": "policy-templates/scope@2"
           }
         }
       ],

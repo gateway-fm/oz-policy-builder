@@ -60,7 +60,7 @@ test('the live check passes when the candidate permits the exact transfer and re
   const live = layerOf(result);
   assert.equal(live.status, 'passed', JSON.stringify(live));
   assert.deepEqual(live.evidence.cases.map((c) => [c.case, c.outcome, c.code]),
-    [['target:original:0', 'permit', undefined], ['target:argument-denial:0', 'deny', 6]]);
+    [['target:original:0', 'permit', undefined], ['target:argument-denial:0', 'deny', 3905]]);
   assert.equal(live.evidence.helper, HELPER);
   assert.equal(live.evidence.helperCodeHash, LIVE_HELPER_WASM);
   assert.equal(live.evidence.signatureExpirationLedger, n);
@@ -199,10 +199,10 @@ for (const [name, respond] of [
     altered[1].rootInvocation.subInvocations = [xdr.SorobanAuthorizedInvocation.fromXDR(altered[1].rootInvocation.toXDR())];
     return withProbe(P, () => permitSimulation(permitChanges(altered), { entries: altered }));
   }],
-  ['denial requires code 6 from the policy contract id', (kind, entries, P) => (kind === 'denial'
+  ['denial requires NoTupleMatched from the policy contract id', (kind, entries, P) => (kind === 'denial'
     ? withProbe(P, () => denialSimulation(entries, { raisedBy: P.helper })) : null)],
   ['a denial with another policy code fails', (kind, entries, P) => (kind === 'denial'
-    ? withProbe(P, () => denialSimulation(entries, { code: 5 })) : null)],
+    ? withProbe(P, () => denialSimulation(entries, { code: 3904 })) : null)],
   ['a permitted adjacent amount fails', (kind, entries, P) => (kind === 'denial'
     ? withProbe({ ...P, permitAmount: 1000001n }, () => permitSimulation(permitChanges(entries, { amount: 1000001n }), { entries, amount: 1000001n })) : null)],
 ]) {

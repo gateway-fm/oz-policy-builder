@@ -57,8 +57,8 @@
       }
     },
     "templates": {
-      "policy-templates/scope@1": {
-        "capability_schema": "15fbc6fa21090cba820dc97afbf9a0b2f4402016646dae87a2ec8a3839d17e61",
+      "policy-templates/scope@2": {
+        "capability_schema": "dc0077f15384c5488892d405162c196ff3b708e46f565a79d3b6ad12fde7019e",
         "signer_predicates": [
           "all_of",
           "any_of",
@@ -71,7 +71,8 @@
           "eq_i128",
           "eq_scval",
           "ge_i128",
-          "le_i128"
+          "le_i128",
+          "range_i128"
         ],
         "review_reference": "TEST FIXTURE: signed with throwaway keys for the wallet tests; not a review reference."
       }
@@ -84,7 +85,7 @@
     }
   },
   "signatures": {
-    "fixture-a": "aa1c99b6788c2b192ed5669f73c0a1f02aa8de31e0bde5bb4f61448021036cc22efbe84d67e168ee7e92992638956ac977163ecfd800cecab6176ffde5142006",
-    "fixture-b": "86d18f15516898cde160da0d5e5f5d8884952f480e78f5dfaea1d1814766144f508a4c24c8f9d4dc996b09b4446f2bb330adb210606a0c765486f6d4dc054d01"
+    "fixture-a": "16178a3ab3cd8f951bafac8efb7da46dd6466545dfe38ad5f553f2f1d11db3378fc153603a18b6ae5ceb601aa2ecfc0e2ad26ab5acc3a996492c5018241dcf01",
+    "fixture-b": "44cca1e2354c0834309a83d5af459f83513766b3323d2c66e0e3e131017af1b25818b006c3264e0ee59fc8101629ebe7d7730b6be1ca9262a15c0e79cb79890b"
   }
 }

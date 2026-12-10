@@ -367,7 +367,7 @@ pub(crate) mod tests {
 
     fn fixture_with_expiry(expires_at: i64) -> (CheckPolicyCallSurfaceInput, AccountStateScan) {
         let network = NetworkId::from_passphrase(TESTNET_PASSPHRASE);
-        let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+        let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
         if expires_at != i64::MAX {
             snapshot.valid_from_unix = 1;
         }
@@ -516,7 +516,8 @@ pub(crate) mod tests {
         let mut unbound = input.clone();
         let mut spec: ozpb_policy_spec::PolicySpec =
             serde_json::from_value(unbound.spec.clone()).unwrap();
-        let mut snapshot = ozpb_registry::dev::account_advisory_successor(spec.network_id).unwrap();
+        let mut snapshot =
+            ozpb_registry::dev::scope_v2_template_successor(spec.network_id).unwrap();
         snapshot
             .accounts
             .get_mut(&ozpb_domain::pinned_upstream::OZ_SMART_ACCOUNT_WASM.to_hex())

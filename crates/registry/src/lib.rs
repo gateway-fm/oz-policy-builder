@@ -1141,15 +1141,24 @@ pub mod dev {
     use ozpb_domain::sha256;
     use ozpb_policy_spec::{Constraint, PredicateKind};
 
-    /// Version of the committed, signed development example. Versions 1 to 6 remain
+    /// Version of the committed, signed development example. Versions 1 to 7 remain
     /// historical parents; changing their contents would fork persisted checkpoints. The same
     /// holds for this version once published, so tests pin every root.
-    pub const SIGNED_EXAMPLE_VERSION: u64 = 7;
+    pub const SIGNED_EXAMPLE_VERSION: u64 = 8;
 
     /// What the scope template entry says about review from version 7 on. Versions 1 to 6 say
     /// "audited with the template pack", which no review supports; they are published, so the
     /// claim stays in them, and the first unpublished version states what is true.
     pub const SCOPE_TEMPLATE_REVIEW_V7: &str = "Development-registry entry, not a review: no completed security review covers this template family's code generation (crates/codegen), and anyone can sign with this snapshot's development root. Version 7 adds range_i128 to its declared constraint kinds.";
+
+    /// The family the generator emits, as version 8 registers it.
+    pub const SCOPE_V2_FAMILY: &str = "policy-templates/scope@2";
+
+    /// What the `policy-templates/scope@2` entry says about review, from version 8 on.
+    pub const SCOPE_V2_TEMPLATE_REVIEW: &str = "Development-registry entry, not a review: no completed security review covers this template family's code generation (crates/codegen), and anyone can sign with this snapshot's development root. Version 8 adds this family: the scope@1 templates with their refusal codes moved to 3900-3910, the block OpenZeppelin's stellar-contracts leaves to smart-account policies built outside it.";
+
+    /// What version 8 says about `policy-templates/scope@1`, which it keeps listed.
+    pub const SCOPE_V1_SUPERSEDED_REVIEW: &str = "Superseded by policy-templates/scope@2 and not emitted: the toolkit neither generates this family nor recognizes a policy built from it, and does not read its refusal codes (1-11). Development-registry entry, not a review; anyone can sign with this snapshot's development root.";
 
     /// The scope template's constraint vocabulary as versions 1 to 6 signed it. Frozen, not
     /// derived: those roots are published, and deriving this from [`Constraint::KINDS`] would
@@ -1191,6 +1200,7 @@ pub mod dev {
         version: u64,
     ) -> Result<(String, String), RegistryError> {
         let snapshot = match version {
+            8 => scope_v2_template_successor(network_id)?,
             7 => range_constraint_successor(network_id)?,
             6 => account_advisory_successor(network_id)?,
             5 => soroswap_deadline_successor(network_id)?,
@@ -1394,6 +1404,34 @@ pub mod dev {
         Ok(snapshot)
     }
 
+    /// Version 8: version 7 plus template family `policy-templates/scope@2`, the one the generator
+    /// emits — scope@1's templates with the policy's refusal codes moved from 1-11 to 3900-3910.
+    /// Its capability algebra is scope@1's (the same constraint kinds and signer predicates),
+    /// under a schema identifier derived from its own name as scope@1's is. Version 8 keeps the
+    /// scope@1 entry, with review text saying it is superseded and not emitted
+    /// ([`SCOPE_V1_SUPERSEDED_REVIEW`]); nothing else changes.
+    pub fn scope_v2_template_successor(
+        network_id: NetworkId,
+    ) -> Result<RegistrySnapshot, RegistryError> {
+        let previous = range_constraint_successor(network_id)?;
+        let mut snapshot = previous.clone();
+        snapshot.version = 8;
+        snapshot.log_index = 8;
+        snapshot.previous_root = Some(snapshot_root(&previous)?);
+        let scope1 = snapshot
+            .templates
+            .get_mut("policy-templates/scope@1")
+            .ok_or_else(|| RegistryError::Internal("scope template family is absent".into()))?;
+        let mut scope2 = scope1.clone();
+        scope1.review_reference = SCOPE_V1_SUPERSEDED_REVIEW.to_string();
+        scope2.capability_schema = sha256(b"policy-templates/scope@2:capability-algebra");
+        scope2.review_reference = SCOPE_V2_TEMPLATE_REVIEW.to_string();
+        snapshot
+            .templates
+            .insert(SCOPE_V2_FAMILY.to_string(), scope2);
+        Ok(snapshot)
+    }
+
     /// Version 5 preserves v4 and replaces its router binding with v2's exact deadline.
     pub fn soroswap_deadline_successor(
         network_id: NetworkId,
@@ -1569,9 +1607,11 @@ mod tests {
             "177de9ef770500e7f268c7e2692916c01e8dc031104d456f358d0c0a681548cf";
         const PUBLISHED_V5_ROOT: &str =
             "3e7c6ca88af0aa98b9153986d07a8e871538991981a82fe2406550187e18f5a6";
+        const PUBLISHED_V7_ROOT: &str =
+            "8874c4e03f7dd47d2cdc197e56f4317a5c8edb69e8571a3df383bd15f17b48eb";
         assert_eq!(
             dev::SIGNED_EXAMPLE_VERSION,
-            7,
+            8,
             "a new signed example version must pin its own published root here"
         );
         // Version 2 is a published parent: the verifier fields it never carried must not move
@@ -1612,13 +1652,20 @@ mod tests {
         );
         let v7 = dev::range_constraint_successor(network()).unwrap();
         assert_eq!(v7.previous_root, Some(snapshot_root(&v6).unwrap()));
+        assert_eq!(
+            snapshot_root(&v7).unwrap().to_hex(),
+            PUBLISHED_V7_ROOT,
+            "published development example v7 changed; publish new contents as a new version"
+        );
+        let v8 = dev::scope_v2_template_successor(network()).unwrap();
+        assert_eq!(v8.previous_root, Some(snapshot_root(&v7).unwrap()));
         let committed: SignedSnapshot =
             serde_json::from_str(include_str!("../../../docs/examples/registry.signed.json"))
                 .unwrap();
-        assert_eq!(v7, committed.snapshot);
+        assert_eq!(v8, committed.snapshot);
         assert_eq!(
-            snapshot_root(&v7).unwrap().to_hex(),
-            "8874c4e03f7dd47d2cdc197e56f4317a5c8edb69e8571a3df383bd15f17b48eb"
+            snapshot_root(&v8).unwrap().to_hex(),
+            "b68db157fc749f76f4f7cb8a30ca4ddad80134e69a08f24be5bf618626b3824a"
         );
     }
 
@@ -1680,13 +1727,28 @@ mod tests {
             review(dev::account_advisory_successor(network()).unwrap()),
             "audited with the template pack"
         );
-        let current = review(dev::range_constraint_successor(network()).unwrap());
-        assert_eq!(current, dev::SCOPE_TEMPLATE_REVIEW_V7);
-        for claim in ["audited", "reviewed with"] {
-            assert!(!current.contains(claim), "{current}");
-        }
-        for disclosure in ["not a review", "development root"] {
-            assert!(current.contains(disclosure), "{current}");
+        assert_eq!(
+            review(dev::range_constraint_successor(network()).unwrap()),
+            dev::SCOPE_TEMPLATE_REVIEW_V7
+        );
+        let v8 = dev::scope_v2_template_successor(network()).unwrap();
+        let current = v8.templates["policy-templates/scope@2"]
+            .review_reference
+            .clone();
+        assert_eq!(current, dev::SCOPE_V2_TEMPLATE_REVIEW);
+        let superseded = review(v8);
+        assert_eq!(superseded, dev::SCOPE_V1_SUPERSEDED_REVIEW);
+        for text in [
+            &current,
+            &superseded,
+            &dev::SCOPE_TEMPLATE_REVIEW_V7.to_string(),
+        ] {
+            for claim in ["audited", "reviewed with"] {
+                assert!(!text.contains(claim), "{text}");
+            }
+            for disclosure in ["not a review", "development root"] {
+                assert!(text.contains(disclosure), "{text}");
+            }
         }
         let refusal = RegistryError::UnknownTemplate("policy-templates/other@1".into()).to_string();
         assert_eq!(
@@ -1829,8 +1891,8 @@ mod tests {
                 .unwrap();
         assert_eq!(committed.snapshot.version, dev::SIGNED_EXAMPLE_VERSION);
 
-        // An operator persisted a checkpoint at v3: v4 extends it directly, and v5, v6 and the
-        // committed v7 follow in order.
+        // An operator persisted a checkpoint at v3: v4 extends it directly, and v5, v6, v7 and
+        // the committed v8 follow in order.
         let mut registry = pinned_test_registry();
         for signed in [&v1, &v2, &v3] {
             registry.load_at(signed, 100).unwrap();
@@ -1861,6 +1923,12 @@ mod tests {
         )
         .unwrap();
         restored.load_at(&v6, 100).unwrap();
+        let v7 = sign_snapshot(
+            &dev::dev_signing_key(),
+            dev::range_constraint_successor(network()).unwrap(),
+        )
+        .unwrap();
+        restored.load_at(&v7, 100).unwrap();
         assert_eq!(
             committed.snapshot.previous_root,
             Some(restored.checkpoint().unwrap().root)
@@ -1956,7 +2024,7 @@ mod tests {
     /// constant; this test asserts the snapshot actually uses it.
     #[test]
     fn the_shipped_snapshot_pins_real_upstream_wasm_hashes() {
-        let snapshot = dev::range_constraint_successor(NetworkId::from_passphrase(
+        let snapshot = dev::scope_v2_template_successor(NetworkId::from_passphrase(
             ozpb_domain::TESTNET_PASSPHRASE,
         ))
         .unwrap();
@@ -2257,7 +2325,7 @@ mod tests {
             serde_json::from_str(include_str!("../../../docs/examples/registry.signed.json"))
                 .unwrap();
         assert_eq!(
-            committed.snapshot.templates["policy-templates/scope@1"].constraint_kinds,
+            committed.snapshot.templates[dev::SCOPE_V2_FAMILY].constraint_kinds,
             Constraint::KINDS,
             "the scope template declares Constraint's full vocabulary"
         );

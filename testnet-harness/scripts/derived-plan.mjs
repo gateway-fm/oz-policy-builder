@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { Address, Asset, Networks, StrKey, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { contractCall, i128 } from './lib.mjs';
 import { PROTOCOL_TARGETS, protocolInvocation } from './protocol-calls.mjs';
+import { POLICY_ERRORS as E } from '../../wallet/shared/policy-errors.mjs';
 
 const NATIVE_SAC = Asset.native().contractId(Networks.TESTNET);
 
@@ -317,7 +318,7 @@ function requiredSigners(authorization) {
  * (context type, then unrecognized signers, then each policy in order; its 3017 refusal of a
  * `Delegated` signer that is a context's contract cannot arise for these classic-account
  * delegates), the generated policy's
- * check order (ZeroSigners 1, PredicateUnsatisfied 2, FunctionNotAllowed 5, NoTupleMatched 6) and
+ * check order (ZeroSigners, PredicateUnsatisfied, FunctionNotAllowed, NoTupleMatched) and
  * the reviewed spending limit's (NotAllowed 3223, LessThanZero 3226, SpendingLimitExceeded 3221).
  */
 export function predictEnforcer(item, rule, order, account) {
@@ -326,10 +327,10 @@ export function predictEnforcer(item, rule, order, account) {
   const signed = item.signers.delegate;
   for (const policy of order) {
     if (policy.kind === 'generated') {
-      if (!signed) return { enforcer: policy.address, code: 1 };
-      if (requiredSigners(rule.authorization) > 1) return { enforcer: policy.address, code: 2 };
-      if (!rule.allowed_fns.includes(item.fn)) return { enforcer: policy.address, code: 5 };
-      if (!item.expect_permit) return { enforcer: policy.address, code: 6 };
+      if (!signed) return { enforcer: policy.address, code: E.ZeroSigners };
+      if (requiredSigners(rule.authorization) > 1) return { enforcer: policy.address, code: E.PredicateUnsatisfied };
+      if (!rule.allowed_fns.includes(item.fn)) return { enforcer: policy.address, code: E.FunctionNotAllowed };
+      if (!item.expect_permit) return { enforcer: policy.address, code: E.NoTupleMatched };
       continue;
     }
     requireThat(policy.kind === 'spending_limit', 'unmodeled installed policy');

@@ -35,11 +35,11 @@ const VALID_UNTIL: u32 = 4_223_456;
 const MAX_CALLS: u32 = 12;
 
 /// `PolicyError` codes, named so a refusal is asserted by its reason rather than by its failing.
-const PREDICATE_UNSATISFIED: u32 = 2;
-const CALL_COUNT_EXCEEDED: u32 = 7;
-const MISSING_STATE: u32 = 8;
-const ALREADY_INSTALLED: u32 = 10;
-const NOT_INSTALLED: u32 = 11;
+const PREDICATE_UNSATISFIED: u32 = 3901;
+const CALL_COUNT_EXCEEDED: u32 = 3906;
+const MISSING_STATE: u32 = 3907;
+const ALREADY_INSTALLED: u32 = 3909;
+const NOT_INSTALLED: u32 = 3910;
 
 struct World {
     env: Env,

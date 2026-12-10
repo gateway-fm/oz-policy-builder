@@ -15,7 +15,8 @@ const addr = (a) => new Address(a).toScVal();
 const i128 = (v) => nativeToScVal(BigInt(v), { type: 'i128' });
 const struct = (fields) => xdr.ScVal.scvMap(Object.keys(fields).sort().map((key) => new xdr.ScMapEntry({ key: sym(key), val: fields[key] })));
 export const SAC = Asset.native().contractId(Networks.TESTNET);
-export const CALL_COUNT_EXCEEDED = 7;
+/** The generated policy's `CallCountExceeded`, written out independently of the module under test. */
+export const CALL_COUNT_EXCEEDED = 3906;
 
 /** One use of an installed grant: who pays whom, under which rule, until when. */
 export function useIntent(change = {}) {

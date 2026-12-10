@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { Keypair, xdr } from '@stellar/stellar-sdk';
+import { POLICY_ERRORS } from '../../wallet/shared/policy-errors.mjs';
 import { runProtocolDryRuns } from './protocol-dry-run.mjs';
 import { PINNED_ACCOUNT_WASM } from './rpc.mjs';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -70,7 +71,8 @@ for (const kind of ['blend_claim', 'soroswap_swap']) test(`real CLI and worker a
           const boundary = cases.find((c) => c.label.includes('arg[4]') && c.label.includes(label));
           assert.ok(boundary, `missing executed deadline boundary: ${label}`);
           assert.equal(boundary.permitted, false); assert.equal(boundary.refused_by, 'policy');
-          assert.equal(boundary.refusal_code, 6); assert.equal(boundary.state_unchanged, true);
+          assert.equal(boundary.refusal_code, POLICY_ERRORS.NoTupleMatched);
+          assert.equal(boundary.state_unchanged, true);
         }
       }
     }

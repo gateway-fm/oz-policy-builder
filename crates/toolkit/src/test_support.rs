@@ -9,7 +9,7 @@ use crate::RegistryTrust;
 use ozpb_registry::{dev as registry_dev, sign_snapshot, RootPolicy};
 
 pub(crate) fn signed_registry_json() -> serde_json::Value {
-    let snapshot = registry_dev::account_advisory_successor(
+    let snapshot = registry_dev::scope_v2_template_successor(
         ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE),
     )
     .unwrap();
@@ -93,7 +93,7 @@ pub(crate) fn build_config() -> ozpb_build_runner::BuildConfig {
 /// the public development key: the one thing every entry point must refuse outside testnet.
 pub(crate) fn moved_to_mainnet(input: &mut ozpb_api_types::CheckPolicyCallSurfaceInput) {
     let mainnet = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::MAINNET_PASSPHRASE);
-    let mut snapshot = registry_dev::account_advisory_successor(mainnet).unwrap();
+    let mut snapshot = registry_dev::scope_v2_template_successor(mainnet).unwrap();
     snapshot.network_id = mainnet;
     let signed = sign_snapshot(&registry_dev::dev_signing_key(), snapshot).unwrap();
     let mut spec: ozpb_policy_spec::PolicySpec =

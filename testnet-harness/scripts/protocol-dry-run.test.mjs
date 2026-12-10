@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Keypair } from '@stellar/stellar-sdk';
+import { POLICY_ERRORS } from '../../wallet/shared/policy-errors.mjs';
 import { PINNED_ACCOUNT_WASM } from './rpc.mjs';
 import { runProtocolDryRuns } from './protocol-dry-run.mjs';
 const capture = JSON.parse(readFileSync(new URL('./fixtures/synthetic-protocol-swap-observation.json', import.meta.url)));
@@ -15,7 +16,7 @@ function reportFor(request, ledger = 100) {
   const policy = c.binding_set.bindings[c.rule_index];
   const cases = Array.from({ length: 6 }, (_, i) => ({ case_id: `case:${i}`, class: i ? 'arg_equality' : 'original',
     expected_permit: i === 0, permitted: i === 0, agree: true, state_unchanged: i > 0,
-    refused_by: i ? 'policy' : null, refusal_code: i ? 6 : null }));
+    refused_by: i ? 'policy' : null, refusal_code: i ? POLICY_ERRORS.NoTupleMatched : null }));
   return { schema: 'ozpb:dry-run:v1', run_hash: H(1), complete: false, artifact_verification: { matches: true },
     binding: { spec_hash: c.binding_set.spec_hash, binding_set_hash: H(2), suite_hash: H(3),
       registry_snapshot_root: c.spec.registry_snapshot, account_address: c.account_address, account_code_hash: PINNED_ACCOUNT_WASM,

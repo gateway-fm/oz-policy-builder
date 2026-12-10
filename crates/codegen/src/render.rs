@@ -245,7 +245,7 @@ impl fmt::Display for SymbolName {
     }
 }
 
-/// An audited template-family identifier, e.g. `policy-templates/scope@1`.
+/// A template-family identifier, e.g. `policy-templates/scope@2`.
 ///
 /// This one is easy to overlook because it feels like our own metadata, but it arrives on the
 /// **spec**, and `generate_code`/`verify` accept a caller-supplied spec: the registry check

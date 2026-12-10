@@ -720,7 +720,7 @@ fn a_generated_build_revoked_by_its_wasm_hash_stops_the_prediction() {
     let (mut input, mut capture) = fixture();
     let build = input.binding_set.bindings[1].observed_wasm_hash.clone();
     let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
-    let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+    let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
     snapshot.revocations.insert(
         format!("policy/{build}"),
         ozpb_registry::Revocation {

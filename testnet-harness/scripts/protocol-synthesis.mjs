@@ -5,9 +5,11 @@ import { Address, Networks, scValToNative } from '@stellar/stellar-sdk';
 import { MAX_GRANT_LEDGERS, MIN_GRANT_LEDGERS } from './grant-ledgers.mjs';
 import { PINNED_ACCOUNT_WASM } from './rpc.mjs';
 import { PROTOCOL_TARGETS, ROUTER_ADAPTER, ROUTER_DEADLINE_ARG, protocolInvocation, soroswapDecisions } from './protocol-calls.mjs';
+import { POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
 const NETWORK_ID = createHash('sha256').update(Networks.TESTNET).digest('hex');
-const TEMPLATE = 'policy-templates/scope@1';
-const SCHEMA = '15fbc6fa21090cba820dc97afbf9a0b2f4402016646dae87a2ec8a3839d17e61';
+const TEMPLATE = POLICY_TEMPLATE_FAMILY;
+/** The family's capability schema in the development registry: sha256 of `<family>:capability-algebra`. */
+const SCHEMA = 'dc0077f15384c5488892d405162c196ff3b708e46f565a79d3b6ad12fde7019e';
 const same = (a, b, name) => assert.deepEqual(a, b, `unexpected protocol ${name}`);
 const requireThat = (condition, name) => { if (!condition) throw new Error(`invalid protocol ${name}`); };
 const hash = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
