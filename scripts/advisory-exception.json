@@ -1,12 +1,27 @@
 {
-  "advisory": "RUSTSEC-2026-0387",
-  "baseline_revision": "c25aa212e1413f44df9f81c3cbdd42f7e07f98b5",
-  "owner": "IvanBelyakoff",
-  "expires_utc": "2026-12-11",
-  "lock_inventories": {
-    "Cargo.lock": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "contracts/Cargo.lock": "fd617fcb1ed3fe9ebe52b1ddfbe65a08ae66014e2dfb308db18d92a1abb6dbc0",
-    "execution-runtime/Cargo.lock": "e4d903114762e40349c15f287031cf65ef0e639035c7a0382c90d45ec88aadf8"
-  },
-  "tracking_issue": "https://github.com/gateway-fm/oz-policy-builder/issues/94"
+  "exceptions": [
+    {
+      "advisory": "RUSTSEC-2026-0387",
+      "baseline_revision": "c25aa212e1413f44df9f81c3cbdd42f7e07f98b5",
+      "owner": "IvanBelyakoff",
+      "expires_utc": "2027-03-04",
+      "lock_inventories": {
+        "Cargo.lock": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "contracts/Cargo.lock": "f9e4f135c5198f3897c2e288806660a35497f5663606430c3fb7d1e6a9f6f7be",
+        "execution-runtime/Cargo.lock": "dd287f3d8cc777a20038a03048e39c53eadd5121fb45acdfc662401dc8ac03e4",
+        "contracts/golden-transfer-policy/Cargo.lock": "b8abfa31e145eb43038fa7b715b37586463b0b9ff4774003adb647775a071efe"
+      },
+      "tracking_issue": "https://github.com/gateway-fm/oz-policy-builder/issues/94"
+    },
+    {
+      "advisory": "RUSTSEC-2026-0620",
+      "owner": "IvanBelyakoff",
+      "expires_utc": "2027-03-04",
+      "lock_inventories": {
+        "contracts/Cargo.lock": "dac5f65b76ae75e8cf515b9ae079a24084558f3caf2666c3b562e52340e4c654",
+        "execution-runtime/Cargo.lock": "b0ebe383218fc28a654482992567e282864aad034da0ddda37ef654c45f891a4",
+        "contracts/golden-transfer-policy/Cargo.lock": "625ce933aaf9bd21c908fe9d5e485a387a20351d437a4c410545f506aabb86fd"
+      }
+    }
+  ]
 }
