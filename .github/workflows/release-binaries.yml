@@ -21,9 +21,11 @@ name: release binaries
 # version, with the same check.
 #
 # On a tag, verify-revision (actions: read, contents: read) first refuses unless ci.yml,
-# nightly-live.yml and mutation.yml each have a successful workflow_dispatch run on the tagged
-# commit (scripts/require-release-checks.sh). Then three stages, so the token that can write the
-# release never sits in a job that runs a build:
+# nightly-live.yml and mutation.yml each have a successful latest workflow_dispatch run on the tagged
+# commit (scripts/require-release-checks.sh). It compiles nothing: the dependency check, which
+# compiles cargo-deny, runs beside it in supply-chain (contents: read, no token), since a build
+# script can change what its job's later steps run. Then three stages, so the token that can
+# write the release never sits in a job that runs a build:
 #   build     one job per platform, contents: read. Third-party build scripts run here.
 #   assemble  contents: read. Checks every package, keeps one wire contract, writes SHA256SUMS,
 #             and states the SHA-256 of SHA256SUMS as a job output. Dry runs stop after it.
@@ -62,6 +64,8 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      attempt: ${{ steps.verified.outputs.attempt }}
     permissions:
       actions: read
       contents: read
@@ -72,10 +76,34 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/require-release-checks.sh
+      - name: bind release verification to this run attempt
+        id: verified
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+  supply-chain:
+    name: check tagged dependencies against current advisory and registry data
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      attempt: ${{ steps.checked.outputs.attempt }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: pinned cargo-deny over every lockfile, with current advisory data
+        run: |
+          cargo install cargo-deny --locked --version 0.20.2
+          bash scripts/check-licenses.sh
+      - name: bind the dependency check to this run attempt
+        id: checked
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: verify-revision
-    if: ${{ !cancelled() && (github.ref_type != 'tag' || needs.verify-revision.result == 'success') }}
+    needs: [verify-revision, supply-chain]
+    if: ${{ !cancelled() && (github.ref_type != 'tag' || (needs.verify-revision.result == 'success' && needs.supply-chain.result == 'success')) }}
     name: build (${{ matrix.target }})
     strategy:
       fail-fast: true
@@ -245,7 +273,7 @@ jobs:
   publish:
     name: attest and attach to the draft release
     if: github.ref_type == 'tag'
-    needs: assemble
+    needs: [assemble, verify-revision, supply-chain]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -256,6 +284,15 @@ jobs:
       # Through the environment, not interpolated into scripts.
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
+      - name: require fresh verification for this run attempt
+        env:
+          VERIFIED_ATTEMPT: ${{ needs.verify-revision.outputs.attempt }}
+          CHECKED_ATTEMPT: ${{ needs.supply-chain.outputs.attempt }}
+        run: |
+          if [ "$VERIFIED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ] || [ "$CHECKED_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            echo "::error::Rerun all jobs to refresh the release checks before publishing."
+            exit 1
+          fi
       # Before anything is attested. Only a token that can write contents sees draft releases,
       # so this check cannot move to an earlier, read-only job.
       - name: the tag's release exists and is a draft
