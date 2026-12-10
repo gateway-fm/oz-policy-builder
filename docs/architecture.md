@@ -1345,9 +1345,10 @@ workspace. The wallet-facing install DTOs (`prepare_install_intent` and
 `wallet/shared/install-wire.d.mts`, not generated: no generator dependency is added. They are held
 to the published `api-types` JSON Schemas in `docs/wire-contract.json` by a drift test,
 `wallet/tests/install-wire.test.mjs`, which fails on any difference in a field's name, whether it
-is required, or its type. The install flow is an explicit state machine over
-discriminated unions (`record → spec → code → bindings → call-surface → sign → verify`), so
-illegal transitions fail the type-checker rather than QA. TanStack Query owns server-state
+is required, or its type. The wallet controller checks the prerequisites for each install step at runtime
+(`record → spec → code → bindings → call-surface → sign → verify`) and clears downstream
+approvals when their inputs change. Its TypeScript declaration allows nullable intermediate
+fields. Wallet regression tests exercise premature signing and stale approvals. TanStack Query owns server-state
 caching (matching pollywallet's existing stack); no domain logic lives client-side — the
 wallet renders toolkit results and builds/validates transactions with `smart-account-kit`.
 

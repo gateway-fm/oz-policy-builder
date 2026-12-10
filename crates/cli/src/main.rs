@@ -107,8 +107,19 @@ enum Command {
     Record {
         #[arg(long)]
         tx_hash: String,
-        #[arg(long)]
-        rpc_url: String,
+        /// Direct endpoint for scripts using a public URL.
+        #[arg(
+            long,
+            required_unless_present = "rpc_source",
+            conflicts_with = "rpc_source"
+        )]
+        rpc_url: Option<String>,
+        /// Name of the operator endpoint in --rpc-sources. Keeps its URL out of process arguments.
+        #[arg(long, requires = "rpc_sources")]
+        rpc_source: Option<String>,
+        /// Operator source map binding each endpoint to its network passphrase.
+        #[arg(long, requires = "rpc_source")]
+        rpc_sources: Option<PathBuf>,
         #[arg(long)]
         network: String,
         #[arg(long)]
@@ -390,12 +401,34 @@ fn main() -> Result<()> {
         Command::Record {
             tx_hash,
             rpc_url,
+            rpc_source,
+            rpc_sources,
             network,
             operation_index,
             allow_failed,
         } => {
-            let transport = HttpTransport::new(rpc_url);
-            let snapshot = get_transaction(&transport, &network, &tx_hash)?;
+            let snapshot = match (rpc_url, rpc_source, rpc_sources) {
+                (Some(url), None, None) => {
+                    get_transaction(&HttpTransport::new(url), &network, &tx_hash)?
+                }
+                (None, Some(name), Some(path)) => {
+                    let config =
+                        std::fs::read_to_string(path).context("reading the RPC source file")?;
+                    let sources = ozpb_toolkit::rpc_sources_from_json(&config)
+                        .map_err(|_| anyhow::anyhow!("invalid RPC source configuration"))?;
+                    let network_id = ozpb_domain::NetworkId::from_passphrase(&network).0.to_hex();
+                    let source = ozpb_toolkit::resolve_rpc_source(&sources, &name, &network_id)?;
+                    get_transaction(
+                        &HttpTransport::new(source.rpc_url.clone()),
+                        &network,
+                        &tx_hash,
+                    )
+                    .map_err(|error| {
+                        ozpb_toolkit::rpc_tool_err(error, ozpb_toolkit::RpcErrorText::Withheld)
+                    })?
+                }
+                _ => anyhow::bail!("choose a direct URL or a named RPC source and its file"),
+            };
             let out = record(
                 &snapshot,
                 RecordOptions {

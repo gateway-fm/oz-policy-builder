@@ -151,3 +151,33 @@ fn an_oversized_envelope_file_is_a_resource_limit_before_the_network() {
         assert_eq!(endpoint.connections(), 0, "{stderr}");
     }
 }
+
+#[test]
+fn record_uses_a_private_source_file_and_preserves_a_missing_transaction() {
+    let (url, requests) =
+        preflight_rpc::spawn_reply("getTransaction", serde_json::json!({"status":"NOT_FOUND"}));
+    let dir = tempfile::tempdir().expect("private sources");
+    let file = dir.path().join("sources.json");
+    std::fs::write(&file, serde_json::to_string(&serde_json::json!({
+        "wallet": {"rpc_url": format!("{url}/synthetic-provider-marker"), "network_passphrase": preflight_rpc::NETWORK}
+    })).unwrap()).unwrap();
+    let record = |network: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ozpb"))
+            .args(["record", "--rpc-source", "wallet", "--rpc-sources"])
+            .arg(&file)
+            .args(["--network", network, "--tx-hash", &"ab".repeat(32)])
+            .output()
+            .unwrap()
+    };
+    let wrong = record("another network");
+    assert!(!wrong.status.success());
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("E_NETWORK_MISMATCH"));
+    let missing = record(preflight_rpc::NETWORK);
+    assert!(!missing.status.success());
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(stderr.contains("E_TX_NOT_FOUND"), "{stderr}");
+    assert!(!stderr.contains("synthetic-provider-marker"));
+    let reads = requests.join().unwrap();
+    assert_eq!(reads.len(), 2);
+    assert_eq!(reads[1]["method"], "getTransaction");
+}

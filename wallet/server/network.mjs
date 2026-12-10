@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Account, Address, Keypair, Operation, StrKey, TransactionBuilder, hash, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { PROTOCOL_VERSION } from '../shared/networks.mjs';
+import { writeDurableEntry } from './durability.mjs';
 import { FeePayer } from './fee-payer.mjs';
 import { reviewSample, sampleCall, validateSampleAssembly } from '../shared/sample.mjs';
 import { removalCall } from '../shared/revoke.mjs';
@@ -502,8 +503,8 @@ export class WalletNetwork {
     if (!account.exists || BigInt(account.spendableStroops) < BigInt(fee)) refuse({ reason: 'payer_unfunded' });
   }
   #save(serial, phase, value) {
-    writeFileSync(join(this.#journal, `${String(serial).padStart(4, '0')}.${phase}.json`),
-      JSON.stringify(value), { mode: 0o600, flag: 'wx', flush: true });
+    writeDurableEntry(join(this.#journal, `${String(serial).padStart(4, '0')}.${phase}.json`),
+      JSON.stringify(value));
   }
   /**
    * The fee payer is the transaction's source and pays its fee; it is never a signer on an account.
