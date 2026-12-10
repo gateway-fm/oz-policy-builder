@@ -196,12 +196,37 @@ INSTALL_DENY = "cargo install cargo-deny --locked --version 0.20.2"
 RELEASES = (("publish-image.yml", "verify-release"), ("release-binaries.yml", "verify-revision"))
 
 
+def fails_with_a_workflow_level_token(test_class, *checks):
+    """The checks of `test_class` that still pass once a token is planted in each workflow's
+    top-level `env`, which reaches every step of every job."""
+    passed = []
+    for check in checks:
+        case = test_class(check)
+        case.planted = {"GH_TOKEN": "${{ github.token }}"}
+        result = unittest.TestResult()
+        case.run(result)
+        if result.errors or not result.failures:
+            passed.append(check)
+    return passed
+
+
 class ReleaseVerification(unittest.TestCase):
+    planted = None
+
+    def workflow(self, name):
+        document = load(WORKFLOWS / name)
+        if self.planted:
+            document["env"] = {**(document.get("env") or {}), **self.planted}
+        return document
+
     def jobs(self, name):
-        return load(WORKFLOWS / name)["jobs"]
+        return self.workflow(name)["jobs"]
 
     def test_a_github_token_is_set_only_on_the_steps_that_call_gh(self):
         for workflow, _ in RELEASES:
+            with self.subTest(workflow=workflow):
+                self.assertFalse(github_token(self.workflow(workflow).get("env")),
+                                 "a workflow-level token reaches every step of every job")
             for name, job in self.jobs(workflow).items():
                 with self.subTest(workflow=workflow, job=name):
                     self.assertFalse(github_token(job.get("env")),
@@ -213,9 +238,11 @@ class ReleaseVerification(unittest.TestCase):
 
     def test_no_job_that_holds_a_github_token_compiles_anything(self):
         for workflow, _ in RELEASES:
-            for name, job in self.jobs(workflow).items():
+            document = self.workflow(workflow)
+            for name, job in document["jobs"].items():
                 steps = job.get("steps", [])
-                if not (github_token(job.get("env")) or any(github_token(s.get("env")) for s in steps)):
+                if not (github_token(document.get("env")) or github_token(job.get("env"))
+                        or any(github_token(s.get("env")) for s in steps)):
                     continue
                 for step in steps:
                     with self.subTest(workflow=workflow, job=name, step=step.get("name")):
@@ -223,14 +250,16 @@ class ReleaseVerification(unittest.TestCase):
 
     def test_the_supply_chain_check_has_a_job_of_its_own_with_no_token(self):
         for workflow, _ in RELEASES:
-            jobs = self.jobs(workflow)
+            document = self.workflow(workflow)
+            jobs = document["jobs"]
             with self.subTest(workflow=workflow):
                 running = [name for name, job in jobs.items()
                            if any(INSTALL_DENY in step.get("run", "") for step in job.get("steps", []))]
                 self.assertEqual(running, [SUPPLY_CHAIN])
                 job = jobs[SUPPLY_CHAIN]
                 self.assertEqual(job.get("permissions"), {"contents": "read"})
-                self.assertFalse(secret(job.get("env")) or any(secret(s.get("env")) for s in job["steps"]))
+                self.assertFalse(secret(document.get("env")) or secret(job.get("env"))
+                                 or any(secret(s.get("env")) for s in job["steps"]))
                 self.assertTrue(any(step.get("run", "").strip() == "bash scripts/check-licenses.sh"
                                     or "\nbash scripts/check-licenses.sh" in "\n" + step.get("run", "")
                                     for step in job["steps"]))
@@ -279,6 +308,13 @@ class ReleaseVerification(unittest.TestCase):
                                  "VERIFIED_ATTEMPT": verified, "CHECKED_ATTEMPT": checked},
                         )
                         self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_a_workflow_level_token_fails_every_token_check(self):
+        self.assertEqual(fails_with_a_workflow_level_token(
+            ReleaseVerification,
+            "test_a_github_token_is_set_only_on_the_steps_that_call_gh",
+            "test_no_job_that_holds_a_github_token_compiles_anything",
+            "test_the_supply_chain_check_has_a_job_of_its_own_with_no_token"), [])
 
 
 class TheReader(unittest.TestCase):
