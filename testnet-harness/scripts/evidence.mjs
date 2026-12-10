@@ -12,6 +12,7 @@ import {
   CASES_FORMAT, MIN_DERIVED_DENIALS, SELECTION, liveRules, liveStandIns, planDerivedDenials, predictEnforcer, suiteHash,
 } from './derived-plan.mjs';
 import { PROTOCOL_TARGETS, ROUTER_ADAPTER, LEGACY_ROUTER_ADAPTER, ROUTER_DEADLINE_ARG, soroswapDecisions } from './protocol-calls.mjs';
+import { POLICY_ERRORS as E, POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
 
 const HASH = /^[0-9a-f]{64}$/;
 const ADDRESS = /^[CG][A-Z2-7]{55}$/;
@@ -183,9 +184,10 @@ function subscriptionRecord(value, run) {
     const before = step.before_ledger === null ? null : uint(step.before_ledger);
     if (result === 'verified_denial' && (step.code === null || step.enforcer === null || (before !== null && ledger >= before))) fail();
     const expectedCodes = {
-      larger_amount: [[run.policy, 6], [s.policy_address, 3221]], split_charge: [[run.policy, 6]], wrong_recipient: [[run.policy, 6]],
-      wrong_token: [[run.account, 3002]], wrong_signer: [[run.account, 3016]], zero_signers: [[run.policy, 1], [s.policy_address, 3223]],
-      early_repeat: [[s.policy_address, 3221]], count_cap: [[run.policy, 7]],
+      larger_amount: [[run.policy, E.NoTupleMatched], [s.policy_address, 3221]], split_charge: [[run.policy, E.NoTupleMatched]],
+      wrong_recipient: [[run.policy, E.NoTupleMatched]], wrong_token: [[run.account, 3002]], wrong_signer: [[run.account, 3016]],
+      zero_signers: [[run.policy, E.ZeroSigners], [s.policy_address, 3223]], early_repeat: [[s.policy_address, 3221]],
+      count_cap: [[run.policy, E.CallCountExceeded]],
     };
     if (result === 'verified_denial' && !expectedCodes[name].some(([contract, code]) => step.enforcer === contract && step.code === code)) fail();
     if (step.token !== (name === 'wrong_token' ? s.other_token : run.sac)
@@ -438,11 +440,12 @@ function walkthroughRecord(value, run) {
     const root = bundle?.entries[0]?.policy, transfer = bundle?.entries[1]?.policy;
     const valid = run.valid_until_ledger;
     const positive = kind === 'blend_claim' ? 'delegate_claim' : 'delegate_swap';
-    const expected = { input_cap: [root, 6], output_floor: [root, 6], exact_deadline: [root, 6], deadline_plus_one: [root, 6], maximum_deadline: [root, 6], reserve_ids: [root, 6],
-      path_reordered: [root, 6], path_extended: [root, 6], path_truncated: [root, 6], router_function: [root, 5],
-      claim_recipient: [root, 6], pool_function: [root, 5], wrong_signer: [run.account, 3016], zero_signers: [root, 1],
-      count_cap: [root, 7], expired_rule: [run.account, 3002], post_revocation: [run.account, 3000],
-      token_cap: [transfer, 6], token_count_cap: [transfer, 7] };
+    const tuple = [root, E.NoTupleMatched], fn = [root, E.FunctionNotAllowed];
+    const expected = { input_cap: tuple, output_floor: tuple, exact_deadline: tuple, deadline_plus_one: tuple, maximum_deadline: tuple, reserve_ids: tuple,
+      path_reordered: tuple, path_extended: tuple, path_truncated: tuple, router_function: fn,
+      claim_recipient: tuple, pool_function: fn, wrong_signer: [run.account, 3016], zero_signers: [root, E.ZeroSigners],
+      count_cap: [root, E.CallCountExceeded], expired_rule: [run.account, 3002], post_revocation: [run.account, 3000],
+      token_cap: [transfer, E.NoTupleMatched], token_count_cap: [transfer, E.CallCountExceeded] };
     if (!bundle || bundle.status !== 'installed' || bundle.cleanup !== 'removed' || valid === null
       || bundle.entries.some((e) => e.readback?.configuration !== 'matched')
       || JSON.stringify(steps.map((s) => s.name)) !== JSON.stringify(names)) fail();
@@ -833,6 +836,16 @@ export function exportEvidence(runDir) {
   const emittedCases = artifact('derived_cases', join(runDir, 'derived-cases.json'));
   // nosemgrep
   const specBytes = artifact('spec', join(runDir, 'spec.json'));
+  // A run's refusal codes are those of the template family its spec was built from, and every code
+  // check here is the current family's: a run of another family is refused by name, never read with
+  // the wrong table.
+  for (const rule of decode(specBytes)?.rules ?? []) {
+    for (const family of (rule?.policies ?? []).map((p) => p?.generated?.template_family).filter((f) => f !== undefined)) {
+      if (family !== POLICY_TEMPLATE_FAMILY) {
+        throw new Error(`the run's spec names template family ${family}; this exporter reads only ${POLICY_TEMPLATE_FAMILY}'s refusal codes`);
+      }
+    }
+  }
   if (protocolPipeline.status === 'recorded' && walkthrough.operator_decisions?.adapter_deadline === 'keep_recorded_deadline') {
     const spec = decode(specBytes), deadline = walkthrough.operator_decisions.deadline_unix;
     const arg = spec?.rules?.[0]?.allowed_calls?.[0]?.args?.find((a) => a.i === ROUTER_DEADLINE_ARG);

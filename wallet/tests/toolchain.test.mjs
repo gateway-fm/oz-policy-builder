@@ -49,7 +49,10 @@ test('wallet recording keeps exact raw integer bytes and only fixed operator RPC
   assert.equal(value.authorizations[0].nonce, '9223372036854775807');
   assert.equal(readFileSync(toolchain.recordFile(value.recordId), 'utf8'), raw);
   assert.deepEqual(calls, [{ executable: '/fixed/ozpb', args: ['record', '--tx-hash', '2'.repeat(64),
-    '--rpc-url', 'https://example.invalid/rpc', '--network', 'Test SDF Network ; September 2015'] }]);
+    '--rpc-source', 'testnet', '--rpc-sources', join(toolchain.sessionRoot, 'rpc-sources.json'),
+    '--network', 'Test SDF Network ; September 2015'] }]);
+  const { testnet } = JSON.parse(readFileSync(join(toolchain.sessionRoot, 'rpc-sources.json'), 'utf8'));
+  assert.equal(testnet.rpc_url, 'https://example.invalid/rpc');
   assert.ok(!JSON.stringify(value).includes('/ozpb-wallet-tools-'));
 });
 

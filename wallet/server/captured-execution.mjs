@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Address, Keypair, Operation, StrKey, TransactionBuilder, xdr } from '@stellar/stellar-sdk';
 import { ACCOUNT_WASM, freezeCopy } from '../shared/approval.mjs';
 import { networkById } from '../shared/networks.mjs';
+import { POLICY_ERRORS } from '../shared/policy-errors.mjs';
 import { directAddressCredentials } from '../shared/auth-credentials.mjs';
 import { nativeJobText } from './native-execution.mjs';
 import { createOfflineSigner, offlineDomain } from './native-protocol.mjs';
@@ -277,8 +278,8 @@ export const checkCapturedResult = guarded((frame, { prepared, expected, maxCall
   const amount = expected.amount;
   const plan = [
     { label: 'captured original call', class: 'original', permit: true },
-    { label: `captured amount[2] = ${amount + 1n}`, class: 'arg_equality', permit: false, code: 6 },
-    { label: 'captured call with no authenticated signers', class: 'zero_signers', permit: false, code: 1 },
+    { label: `captured amount[2] = ${amount + 1n}`, class: 'arg_equality', permit: false, code: POLICY_ERRORS.NoTupleMatched },
+    { label: 'captured call with no authenticated signers', class: 'zero_signers', permit: false, code: POLICY_ERRORS.ZeroSigners },
   ];
   frame.cases.forEach((item, index) => {
     exact(item, CASE);

@@ -227,23 +227,23 @@ const NESTED_DENIAL = [
   '',
   'Event log (newest first):',
   `   0: [Diagnostic Event] contract:${HELPER}, topics:[error, Error(Auth, InvalidAction)], data:"escalating error to VM trap from failed host function call: call"`,
-  `   1: [Diagnostic Event] contract:${SAC}, topics:[error, Error(Auth, InvalidAction)], data:["failed account authentication with error", ${ACCOUNT}, Error(Contract, #6)]`,
-  `   2: [Failed Diagnostic Event (not emitted)] contract:${ACCOUNT}, topics:[log], data:["VM call trapped with HostError", __check_auth, Error(Contract, #6)]`,
-  `   3: [Failed Diagnostic Event (not emitted)] contract:${POLICY}, topics:[error, Error(Contract, #6)], data:["failing with contract error", 6]`,
+  `   1: [Diagnostic Event] contract:${SAC}, topics:[error, Error(Auth, InvalidAction)], data:["failed account authentication with error", ${ACCOUNT}, Error(Contract, #3905)]`,
+  `   2: [Failed Diagnostic Event (not emitted)] contract:${ACCOUNT}, topics:[log], data:["VM call trapped with HostError", __check_auth, Error(Contract, #3905)]`,
+  `   3: [Failed Diagnostic Event (not emitted)] contract:${POLICY}, topics:[error, Error(Contract, #3905)], data:["failing with contract error", 3905]`,
 ].join('\n');
 const DENIAL_CONTEXT = { account: ACCOUNT, policy: POLICY, helper: HELPER };
 
 test('a denial counts only with the code raised by the policy contract inside the account authentication', () => {
   assert.deepEqual(evaluateDenial({ error: NESTED_DENIAL }, DENIAL_CONTEXT),
-    { result: 'deny', enforcer: POLICY, code: 6, host: 'HostError: Error(Auth, InvalidAction)' });
-  // The same number from another contract (the asset's #6 is AccountMissingError) is not the policy.
+    { result: 'deny', enforcer: POLICY, code: 3905, host: 'HostError: Error(Auth, InvalidAction)' });
+  // The same number from another contract is not the policy.
   assert.equal(evaluateDenial({ error: NESTED_DENIAL.replaceAll(`contract:${POLICY}`, `contract:${SAC}`) }, DENIAL_CONTEXT).result, 'failed');
   // A policy error with no failed account authentication of this account is not a decision on it.
-  assert.equal(evaluateDenial({ error: NESTED_DENIAL.replace(`${ACCOUNT}, Error(Contract, #6)]`, `${C(9)}, Error(Contract, #6)]`) }, DENIAL_CONTEXT).result, 'failed');
+  assert.equal(evaluateDenial({ error: NESTED_DENIAL.replace(`${ACCOUNT}, Error(Contract, #3905)]`, `${C(9)}, Error(Contract, #3905)]`) }, DENIAL_CONTEXT).result, 'failed');
   // Any other policy code is a policy decision, but not the adjacent-amount denial this case expects.
-  const exhausted = NESTED_DENIAL.replaceAll('#6', '#7').replace('contract error", 6]', 'contract error", 7]');
-  assert.deepEqual(evaluateDenial({ error: exhausted }, DENIAL_CONTEXT, { code: 6 }).result, 'failed');
-  assert.equal(evaluateDenial({ error: exhausted }, DENIAL_CONTEXT).code, 7);
+  const exhausted = NESTED_DENIAL.replaceAll('#3905', '#3906').replace('contract error", 3905]', 'contract error", 3906]');
+  assert.deepEqual(evaluateDenial({ error: exhausted }, DENIAL_CONTEXT, { code: 3905 }).result, 'failed');
+  assert.equal(evaluateDenial({ error: exhausted }, DENIAL_CONTEXT).code, 3906);
   // A simulation that succeeded is not a denial.
   assert.equal(evaluateDenial({ result: { retval: xdr.ScVal.scvVoid() } }, DENIAL_CONTEXT).result, 'failed');
 });
@@ -269,7 +269,7 @@ const diagnosticEvent = (by, topics, data, inSuccessfulContractCall = false) => 
     type: xdr.ContractEventType.diagnostic, body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({ topics, data })) }),
 });
 const scError = (code) => xdr.ScVal.scvError(xdr.ScError.sceContract(code));
-function denialEvents({ code = 6, raisedBy = POLICY, account = ACCOUNT, helperCode = null } = {}) {
+function denialEvents({ code = 3905, raisedBy = POLICY, account = ACCOUNT, helperCode = null } = {}) {
   const events = [
     diagnosticEvent(raisedBy, [xdr.ScVal.scvSymbol('error'), scError(code)],
       xdr.ScVal.scvVec([xdr.ScVal.scvString('failing with contract error'), xdr.ScVal.scvU32(code)])),
@@ -285,12 +285,12 @@ function denialEvents({ code = 6, raisedBy = POLICY, account = ACCOUNT, helperCo
 const HOST_ONLY = 'HostError: Error(Auth, InvalidAction)';
 
 test('stellar-rpc 30.0.1: a denial with the host error alone is read from the structured events', () => {
-  assert.deepEqual(evaluateDenial({ error: HOST_ONLY, events: denialEvents() }, DENIAL_CONTEXT, { code: 6 }),
-    { result: 'deny', enforcer: POLICY, code: 6, host: HOST_ONLY });
+  assert.deepEqual(evaluateDenial({ error: HOST_ONLY, events: denialEvents() }, DENIAL_CONTEXT, { code: 3905 }),
+    { result: 'deny', enforcer: POLICY, code: 3905, host: HOST_ONLY });
   // The same attribution as the printed log: the policy's own code inside this account's failed authentication.
   assert.equal(evaluateDenial({ error: HOST_ONLY, events: denialEvents({ raisedBy: SAC }) }, DENIAL_CONTEXT).result, 'failed');
   assert.equal(evaluateDenial({ error: HOST_ONLY, events: denialEvents({ account: C(9) }) }, DENIAL_CONTEXT).result, 'failed');
-  assert.equal(evaluateDenial({ error: HOST_ONLY, events: denialEvents({ code: 7 }) }, DENIAL_CONTEXT, { code: 6 }).result, 'failed');
+  assert.equal(evaluateDenial({ error: HOST_ONLY, events: denialEvents({ code: 3906 }) }, DENIAL_CONTEXT, { code: 3905 }).result, 'failed');
   assert.equal(evaluateDenial({ error: HOST_ONLY, events: [] }, DENIAL_CONTEXT).reason, 'not_a_policy_denial');
   assert.equal(evaluateDenial({ error: HOST_ONLY }, DENIAL_CONTEXT).reason, 'not_a_policy_denial');
   // A helper refusal in the structured events alone settles nothing about the policy.
@@ -300,7 +300,7 @@ test('stellar-rpc 30.0.1: a denial with the host error alone is read from the st
 
 test('stellar-rpc 30.0.0: a printed denial must agree with the structured events it is returned with', () => {
   assert.equal(evaluateDenial({ error: NESTED_DENIAL, events: denialEvents() }, DENIAL_CONTEXT).result, 'deny');
-  assert.equal(evaluateDenial({ error: NESTED_DENIAL, events: denialEvents({ code: 7 }) }, DENIAL_CONTEXT).result, 'failed');
+  assert.equal(evaluateDenial({ error: NESTED_DENIAL, events: denialEvents({ code: 3906 }) }, DENIAL_CONTEXT).result, 'failed');
 });
 
 test('an account error is not a policy denial', () => {
@@ -421,15 +421,15 @@ test('the post-expiry readback passes only with every read after expiry, the bal
   ]) assert.equal(postExpiryReadback({ ...READBACK, ...change }).untouched, false, name);
 });
 
-test('evidence is written only for a permit, a policy denial with code 6 and an untouched account', () => {
+test('evidence is written only for a permit, a policy NoTupleMatched and an untouched account', () => {
   const permit = { result: 'permit' };
-  const denial = { result: 'deny', code: 6 };
+  const denial = { result: 'deny', code: 3905 };
   assert.doesNotThrow(() => requireProbeOutcomes({ permit, denial, untouched: true }));
   for (const [name, outcome] of [
     ['permit failed', { permit: { result: 'failed' }, denial, untouched: true }],
     ['denial failed', { permit, denial: { result: 'failed', code: 7009 }, untouched: true }],
-    ['code 6 without a policy denial', { permit, denial: { result: 'failed', code: 6 }, untouched: true }],
-    ['another policy code', { permit, denial: { result: 'deny', code: 7 }, untouched: true }],
+    ['NoTupleMatched without a policy denial', { permit, denial: { result: 'failed', code: 3905 }, untouched: true }],
+    ['another policy code', { permit, denial: { result: 'deny', code: 3906 }, untouched: true }],
     ['account touched after expiry', { permit, denial, untouched: false }],
   ]) assert.throws(() => requireProbeOutcomes(outcome), /probe failed.*no evidence written/, name);
 });
@@ -589,10 +589,10 @@ test('cancellation during a failed spawn still waits for close and cleans up', a
 // to agree when both are there.
 test('denialCode reads a denial from either shape, and both must agree', async () => {
   const { denialCode } = await import('./lib.mjs');
-  assert.equal(denialCode(NESTED_DENIAL, [], ACCOUNT, POLICY), 6, '30.0.0: the printed log alone');
-  assert.equal(denialCode(HOST_ONLY, denialEvents(), ACCOUNT, POLICY), 6, '30.0.1: the events alone');
-  assert.equal(denialCode(NESTED_DENIAL, denialEvents(), ACCOUNT, POLICY), 6, 'both, agreeing');
-  assert.equal(denialCode(NESTED_DENIAL, denialEvents({ code: 7 }), ACCOUNT, POLICY), null, 'both, disagreeing');
+  assert.equal(denialCode(NESTED_DENIAL, [], ACCOUNT, POLICY), 3905, '30.0.0: the printed log alone');
+  assert.equal(denialCode(HOST_ONLY, denialEvents(), ACCOUNT, POLICY), 3905, '30.0.1: the events alone');
+  assert.equal(denialCode(NESTED_DENIAL, denialEvents(), ACCOUNT, POLICY), 3905, 'both, agreeing');
+  assert.equal(denialCode(NESTED_DENIAL, denialEvents({ code: 3906 }), ACCOUNT, POLICY), null, 'both, disagreeing');
   assert.equal(denialCode(HOST_ONLY, [], ACCOUNT, POLICY), null, 'neither');
   assert.equal(denialCode(HOST_ONLY, denialEvents({ raisedBy: SAC }), ACCOUNT, POLICY), null, 'another contract');
   const { readFileSync } = await import('node:fs');

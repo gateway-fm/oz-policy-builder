@@ -57,7 +57,7 @@ SPEC = {
             {"i": 2, "c": {"eq_i128": {"value": "1000000"}}, "prov": "observed_exact"},
         ], "justified_by": ["recordings[0]/auth[0]"]}],
         "policies": [{"generated": {"kind": "gen:scope+count",
-                                    "template_family": "policy-templates/scope@1",
+                                    "template_family": "policy-templates/scope@2",
                                     "capability_schema": "22" * 32}}],
         "state": [{"call_count_per_installation": {"max_calls": 3}}],
     }],

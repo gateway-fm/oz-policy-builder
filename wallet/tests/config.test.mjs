@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { StrKey } from '@stellar/stellar-sdk';
-import { loadWalletConfig } from '../server/config.mjs';
+import { loadWalletConfig, snapshotWalletPrograms } from '../server/config.mjs';
 import { createWalletRuntime } from '../server/main.mjs';
 import { WALLET_NETWORKS } from '../shared/networks.mjs';
 
@@ -39,6 +39,35 @@ test('operator configuration retains exact registry bytes and has a closed build
     OZPB_STELLAR_BINARY: value.executable, OZPB_BUILD_CACHE_DIR: value.workRoot,
     OZPB_BUILD_JOBS: '2', OZPB_BUILD_TIMEOUT_SECS: '300' });
   assert.equal(Object.isFrozen(config.buildEnvironment), true);
+});
+
+test('a configured program must have protected ancestors even when its own mode is private', (t) => {
+  const { root, path, value, save } = fixture(t);
+  const shared = join(root, 'shared');
+  mkdirSync(shared);
+  chmodSync(shared, 0o777);
+  const nested = join(shared, 'bin');
+  mkdirSync(nested, { mode: 0o700 });
+  const program = join(nested, 'program');
+  writeFileSync(program, '', { mode: 0o700 });
+  for (const field of ['executable', 'stellarBinary', 'nativeExecutable']) {
+    save({ ...value, [field]: program });
+    assert.throws(() => loadWalletConfig(path), /invalid wallet operator configuration/);
+  }
+  chmodSync(shared, 0o700);
+  assert.equal(loadWalletConfig(path).nativeExecutable, program);
+});
+
+test('a session keeps the verified bytes of all configured programs across an operator upgrade', (t) => {
+  const { root, path, value, save } = fixture(t);
+  save({ ...value, nativeExecutable: value.executable, stellarBinary: value.executable });
+  const checked = snapshotWalletPrograms(loadWalletConfig(path), join(root, 'programs'));
+  const original = readFileSync(value.executable);
+  writeFileSync(value.executable, '#!/bin/sh\nexit 0\n');
+  for (const program of [checked.executable, checked.buildEnvironment.OZPB_STELLAR_BINARY, checked.nativeExecutable]) {
+    assert.deepEqual(readFileSync(program), original);
+    assert.equal(statSync(program).mode & 0o777, 0o500);
+  }
 });
 
 test('native execution is unavailable unless the operator configures one canonical executable', (t) => {

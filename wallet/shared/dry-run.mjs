@@ -1,3 +1,5 @@
+import { POLICY_ERRORS as E } from './policy-errors.mjs';
+
 // The coordinator's own refusal attribution, kept independent of the native worker's verdict.
 // Shared conformance vectors also exercise the Rust coordinator's copy of this contract.
 export function predictedRefusal(mutation, enforcer, code) {
@@ -7,10 +9,11 @@ export function predictedRefusal(mutation, enforcer, code) {
     return ['wrong_signer', 'signer_boundary', 'strict_set_mutation'].includes(mutation) && code === 3016;
   }
   if (enforcer !== 'policy') return false;
-  if (['wrong_signer', 'signer_boundary'].includes(mutation)) return code >= 1 && code <= 3;
-  const expected = { zero_signers: 1, strict_set_mutation: 3, different_function: 5,
-    arg_equality: 6, numeric_boundary: 6, different_address_arg: 6, arg_arity: 6, type_confusion: 6,
-    tuple_cross_product: 6, call_count_boundary: 7, missing_state: 8, time_boundary: 9 };
+  if (['wrong_signer', 'signer_boundary'].includes(mutation)) return code >= E.ZeroSigners && code <= E.SignerSetDiverged;
+  const tuple = E.NoTupleMatched;
+  const expected = { zero_signers: E.ZeroSigners, strict_set_mutation: E.SignerSetDiverged, different_function: E.FunctionNotAllowed,
+    arg_equality: tuple, numeric_boundary: tuple, different_address_arg: tuple, arg_arity: tuple, type_confusion: tuple,
+    tuple_cross_product: tuple, call_count_boundary: E.CallCountExceeded, missing_state: E.MissingState, time_boundary: E.RuleExpired };
   return Object.hasOwn(expected, mutation) && code === expected[mutation];
 }
 

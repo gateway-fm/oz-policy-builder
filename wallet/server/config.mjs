@@ -1,5 +1,5 @@
-import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { isAbsolute, normalize } from 'node:path';
+import { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, writeSync } from 'node:fs';
+import { dirname, isAbsolute, join, normalize } from 'node:path';
 import { Keypair, StrKey, hash } from '@stellar/stellar-sdk';
 import { RawJson, parseJsonExact } from './raw-json.mjs';
 import { walletNetwork } from '../shared/networks.mjs';
@@ -70,9 +70,21 @@ function mainnetRegistryTrust(rootsText, minimumVersion) {
 }
 const integer = (value, max) => Number.isSafeInteger(value) && value >= 1 && value <= max;
 
+// Walk from root down. Once a directory is trusted, another OS user cannot replace
+// its owned child. A root-owned sticky directory protects an owned child on Unix.
+function checkParents(path) {
+  const parent = dirname(path);
+  if (parent === path) return;
+  checkParents(parent);
+  const stat = lstatSync(parent);
+  if (!stat.isDirectory() || ![0, process.getuid()].includes(stat.uid)) refused();
+  if ((stat.mode & 0o022) && !(stat.uid === 0 && (stat.mode & 0o1000))) refused();
+}
+
 function pathInfo(path) {
   if (typeof path !== 'string' || path.length > 4096 || !isAbsolute(path) || normalize(path) !== path
     || realpathSync(path) !== path || typeof process.getuid !== 'function') refused();
+  checkParents(path);
   const stat = lstatSync(path);
   if (stat.isSymbolicLink() || ![0, process.getuid()].includes(stat.uid) || (stat.mode & 0o022)) refused();
   return stat;
@@ -101,6 +113,45 @@ function executable(path) {
   if (!pathInfo(path).isFile()) refused();
   accessSync(path, constants.X_OK);
   return path;
+}
+
+/** Copy from the checked descriptor. Upgrading the installed tool cannot change a running session. */
+function snapshotExecutable(source, destination) {
+  executable(source);
+  const input = openSync(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const before = fstatSync(input, { bigint: true });
+    if (!before.isFile() || ![0n, BigInt(process.getuid())].includes(before.uid)
+      || (before.mode & 0o022n) || !(before.mode & 0o111n)) refused();
+    const output = openSync(destination, 'wx', 0o600);
+    try {
+      const buffer = Buffer.alloc(128 * 1024);
+      let count;
+      while ((count = readSync(input, buffer)) > 0) {
+        let written = 0;
+        while (written < count) written += writeSync(output, buffer, written, count - written);
+      }
+      const after = fstatSync(input, { bigint: true });
+      if (before.size !== after.size || before.ctimeNs !== after.ctimeNs) refused();
+      fchmodSync(output, 0o500);
+    } finally { closeSync(output); }
+  } finally { closeSync(input); }
+  try { accessSync(destination, constants.X_OK); } catch {
+    throw Object.assign(new Error('wallet executable refused'), {
+      startup: 'The wallet work root must allow execution of the session’s private program copies.',
+    });
+  }
+  return destination;
+}
+
+export function snapshotWalletPrograms(config, directory) {
+  mkdirSync(directory, { mode: 0o700 });
+  const buildEnvironment = { ...config.buildEnvironment };
+  if (buildEnvironment.OZPB_STELLAR_BINARY) {
+    buildEnvironment.OZPB_STELLAR_BINARY = snapshotExecutable(buildEnvironment.OZPB_STELLAR_BINARY, join(directory, 'stellar'));
+  }
+  return { ...config, executable: snapshotExecutable(config.executable, join(directory, 'ozpb')), buildEnvironment,
+    nativeExecutable: config.nativeExecutable && snapshotExecutable(config.nativeExecutable, join(directory, 'ozpb-execution-runtime')) };
 }
 
 function directory(path, privateOnly = false) {
@@ -132,6 +183,7 @@ export function loadWalletConfig(path) {
     })) : { maxFeeStroops: MAX_FEE_STROOPS, maxUploadFeeStroops: MAX_UPLOAD_FEE_STROOPS, sessionSpendCapStroops: null };
     if (operatorFunded && (fees.maxFeeStroops > fees.sessionSpendCapStroops || fees.maxUploadFeeStroops > fees.sessionSpendCapStroops)) refused();
     // Operator-funded: the operator's own key, which it funds; otherwise (testnet only) a disposable key Friendbot funds.
+    if (operatorFunded) checkParents(value.feePayerKeyPath);
     const feePayer = operatorFunded ? loadFeePayerKey(value.feePayerKeyPath) : FeePayer.disposable();
     const pinnedWasmDir = Object.hasOwn(value, 'pinnedWasmDir') ? directory(value.pinnedWasmDir) : null;
     // The operator's published registry log (a directory of signed versions, or its head file), for `registry monitor`.
@@ -143,6 +195,7 @@ export function loadWalletConfig(path) {
     }
     // Operator-funded: the grant's delegate is the agent's key. Only this optional file gives the wallet a key it
     // may sign with as a delegate (for the checks that need its signatures and the one use of the grant).
+    if (Object.hasOwn(value, 'delegateKeyPath')) checkParents(value.delegateKeyPath);
     const delegateKey = Object.hasOwn(value, 'delegateKeyPath') ? loadDelegateKey(value.delegateKeyPath) : null;
     if (delegateKey && delegateKey.address === feePayer.address) {
       throw Object.assign(new Error('delegate key refused'), { startup: 'The delegate key must not be the fee payer\'s key: the fee '

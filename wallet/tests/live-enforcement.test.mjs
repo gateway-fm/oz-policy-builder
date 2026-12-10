@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Address, StrKey, xdr } from '@stellar/stellar-sdk';
 import * as F from './live-enforcement-fixture.mjs';
+import { RECORDED_SCOPE1, withPolicyCode } from './recorded-family.mjs';
 import {
   HELPER_ERROR_CODES, POLICY_NO_TUPLE_MATCHED, helperCall, liveCase, transferCall, validateLiveCase,
 } from '../shared/live-enforcement.mjs';
@@ -48,10 +49,10 @@ test('the probed permit is evidence: exact transfer under the candidate rule, ba
 });
 
 test('the probed denial is evidence: NoTupleMatched raised by the candidate policy inside the account authentication', () => {
-  assert.equal(POLICY_NO_TUPLE_MATCHED, 6);
+  assert.equal(POLICY_NO_TUPLE_MATCHED, 3905);
   const input = F.denialSample();
   assert.deepEqual(validateLiveCase(input), {
-    outcome: 'deny', reason: 'policy_denied', enforcer: PROBE.policy, code: 6,
+    outcome: 'deny', reason: 'policy_denied', enforcer: PROBE.policy, code: 3905,
     host: 'HostError: Error(Auth, InvalidAction)', amount: '1000001', envelope_xdr_sha256: sha256hex(input.envelopeXdr),
     simulation_ledger: PROBE.simulationLedger, signature_expiration_ledger: PROBE.expiry,
   });
@@ -306,22 +307,24 @@ test('permit requires exact delta and counter drop', () => {
 
 // --- failures -----------------------------------------------------------------------------------------
 
-test('denial requires code 6 from the policy contract id', () => {
+test('denial requires NoTupleMatched from the policy contract id', () => {
   const base = F.denialSample();
   const failedWith = (text) => ({ ...base, simulation: { ...base.simulation, error: text } });
-  // The same number raised by another contract (the asset's #6 is AccountMissingError) is not the policy.
+  // The same number raised by another contract is not the policy.
   refused(failedWith(F.denialText({ raisedBy: PROBE.asset })), 'not_a_policy_denial');
   // A policy error with no failed authentication of this account is no decision on it.
   refused(failedWith(F.denialText({ account: PROBE.helper })), 'not_a_policy_denial');
   // Another policy code is a decision, but not this case's denial.
-  refused(failedWith(F.denialText({ code: 7 })), 'policy_code');
+  // The earlier family's NoTupleMatched is no denial of the current one.
+  refused(failedWith(F.denialText({ code: 3906 })), 'policy_code');
+  refused(failedWith(F.denialText({ code: 6 })), 'policy_code');
   // A failure that is not a host error at all.
   refused(failedWith(42), 'simulation');
   // The asset's failed authentication of the account is what places the denial in the transfer.
   refused(failedWith(F.denialText({ failedAuthBy: PROBE.helper })), 'not_a_policy_denial');
   // The account's failure code and the policy's raised code must be one and the same.
-  refused(failedWith(F.denialText().replace(`${PROBE.account}, Error(Contract, #6)]`, `${PROBE.account}, Error(Contract, #7)]`)), 'not_a_policy_denial');
-  refused(failedWith(F.denialText().replace('"failing with contract error", 6]', '"failing with contract error", 7]')), 'not_a_policy_denial');
+  refused(failedWith(F.denialText().replace(`${PROBE.account}, Error(Contract, #3905)]`, `${PROBE.account}, Error(Contract, #3906)]`)), 'not_a_policy_denial');
+  refused(failedWith(F.denialText().replace('"failing with contract error", 3905]', '"failing with contract error", 3906]')), 'not_a_policy_denial');
   // A failed simulation carries no ledger changes.
   refused({ ...base, simulation: F.failedSimulation(F.denialText(), { stateChanges: [F.rawChange(F.permitChanges([]).counter)] }) }, 'simulation');
   // Structure is checked for a denial too: an unexecuted context could otherwise be what the policy refused.
@@ -411,8 +414,8 @@ test('a contract recipient is credited in the asset contract, on a new or an exi
 
 test('an event is matched only where the log starts one, never inside a printed value', () => {
   // The rule name and other call arguments are printed verbatim in the event log. A value that reads
-  // like the policy's error event, beside a real #6 from another contract, is not a policy denial.
-  const forged = `contract:${PROBE.policy}, topics:[error, Error(Contract, #6)], data:["failing with contract error", 6]`;
+  // like the policy's error event, beside the same code from another contract, is not a policy denial.
+  const forged = `contract:${PROBE.policy}, topics:[error, Error(Contract, #${POLICY_NO_TUPLE_MATCHED})], data:["failing with contract error", ${POLICY_NO_TUPLE_MATCHED}]`;
   const text = [F.denialText({ raisedBy: PROBE.asset }),
     `   4: [Diagnostic Event] contract:${PROBE.helper}, topics:[fn_call, install_and_transfer], data:{name: "${forged}"}`].join('\n');
   refused({ ...F.denialSample(), simulation: F.failedSimulation(text) }, 'not_a_policy_denial');
@@ -481,7 +484,7 @@ test('the denial must be in the structured events too, not only in the printed l
   const withEvents = (denial) => ({ ...base, simulation: { ...base.simulation, events: F.callEvents(entries, { amount: PROBE.denialAmount, denial }) } });
   assert.equal(validateLiveCase(withEvents({})).outcome, 'deny');
   refused(withEvents({ raisedBy: PROBE.asset }), 'not_a_policy_denial');
-  refused(withEvents({ code: 7 }), 'not_a_policy_denial');
+  refused(withEvents({ code: 3906 }), 'not_a_policy_denial');
   refused(withEvents({ account: PROBE.helper }), 'not_a_policy_denial');
   refused(withEvents({ failedAuthBy: PROBE.account }), 'not_a_policy_denial');
   // A helper refusal is found in the structured events even when the printed log lacks it.
@@ -628,8 +631,12 @@ test('an account entry\'s signature is exactly an AuthPayload', () => {
 
 // Raw enforce-mode responses from a testnet probe of the deployed helper on 21 October 2026, with the
 // two classic signer entries' Ed25519 signatures zeroed (see the fixture's provenance). These pin the
-// shapes above to what the RPC actually returns.
-const REAL = JSON.parse(readFileSync(new URL('./live-enforcement-testnet.json', import.meta.url), 'utf8'));
+// shapes above to what the RPC actually returns. The probed candidate was a scope@1 policy and refused
+// with that family's NoTupleMatched; replayed as a current answer, the denial carries the current code
+// (recorded-family.mjs), and the recording as made is refused below.
+const RECORDED = JSON.parse(readFileSync(new URL('./live-enforcement-testnet.json', import.meta.url), 'utf8'));
+const REAL = { ...RECORDED, denial: { ...RECORDED.denial,
+  simulation: withPolicyCode(RECORDED.denial.simulation, RECORDED_SCOPE1.NoTupleMatched, POLICY_NO_TUPLE_MATCHED) } };
 const realCase = (name, simulation = REAL[name].simulation) => ({ intent: REAL[name].intent, envelopeXdr: REAL[name].envelopeXdr, simulation });
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -643,9 +650,13 @@ test('real testnet responses: the probed permit is a permit and the adjacent amo
   const denial = validateLiveCase(realCase('denial'));
   assert.equal(denial.outcome, 'deny', JSON.stringify(denial));
   assert.deepEqual([denial.enforcer, denial.code, denial.amount, denial.host],
-    [provenance.candidate_policy, 6, '1000001', 'HostError: Error(Auth, InvalidAction)']);
+    [provenance.candidate_policy, POLICY_NO_TUPLE_MATCHED, '1000001', 'HostError: Error(Auth, InvalidAction)']);
   assert.equal(provenance.post_expiry_readback.installed, false);
   assert.equal(provenance.post_expiry_readback.balance_after, provenance.post_expiry_readback.balance_before);
+});
+
+test('the recorded denial, in the earlier family\'s code, is no denial of the current family', () => {
+  refused({ intent: RECORDED.denial.intent, envelopeXdr: RECORDED.denial.envelopeXdr, simulation: RECORDED.denial.simulation }, 'policy_code');
 });
 
 test('real testnet responses swapped between the two cases are refused', () => {
@@ -654,8 +665,8 @@ test('real testnet responses swapped between the two cases are refused', () => {
 });
 
 test('real responses carry the shapes the validator reads', () => {
-  const permit = REAL.permit.simulation;
-  const denial = REAL.denial.simulation;
+  const permit = RECORDED.permit.simulation;
+  const denial = RECORDED.denial.simulation;
   // Enforcing mode echoes the supplied entries; a failed simulation reports neither results nor changes.
   const envelopeAuth = (name) => xdr.TransactionEnvelope.fromXDR(REAL[name].envelopeXdr, 'base64')
     .v1.tx.operations[0].body.invokeHostFunctionOp.auth.map((e) => e.toXDR('base64'));
@@ -678,7 +689,7 @@ test('real responses carry the shapes the validator reads', () => {
   assert.ok(events(denial).every((e) => e.inSuccessfulContractCall === false));
   const policyId = Buffer.from(StrKey.decodeContract(REAL.provenance.candidate_policy)).toString('hex');
   assert.ok(events(denial).some((e) => e.event.contractId && Buffer.from(e.event.contractId.toXDR()).toString('hex') === policyId
-    && e.event.body.v0.topics[1]?.error?.contractCode === 6));
+    && e.event.body.v0.topics[1]?.error?.contractCode === RECORDED_SCOPE1.NoTupleMatched));
 });
 
 test('real responses with one part removed or reordered are refused', () => {
@@ -753,7 +764,7 @@ for (const kind of ['trap', 'budget']) for (const mode of ['structured', 'printe
     if (mode !== 'structured') {
       simulation.error = simulation.error.split('\n').map((line) =>
         line.includes(`contract:${REAL.provenance.account},`) && (kind === 'budget' || line.includes('VM call trapped with HostError'))
-          ? line.replaceAll('Error(Contract, #6)', kind === 'trap' ? 'Error(Contract, #3016)' : 'Error(Budget, ExceededLimit)') : line).join('\n');
+          ? line.replaceAll('Error(Contract, #3905)', kind === 'trap' ? 'Error(Contract, #3016)' : 'Error(Budget, ExceededLimit)') : line).join('\n');
     }
     refused(realCase('denial', simulation), 'not_a_policy_denial');
   });
@@ -828,7 +839,7 @@ test('only host diagnostic events count: a contract event shaped like a call is 
 
 test('the account\'s failed authentication must carry the host\'s Auth InvalidAction topic', () => {
   const { entries, ...base } = F.denialSample();
-  const events = F.callEvents(entries, { amount: PROBE.denialAmount, denial: { failedAuthError: xdr.ScError.sceContract(6) } });
+  const events = F.callEvents(entries, { amount: PROBE.denialAmount, denial: { failedAuthError: xdr.ScError.sceContract(3905) } });
   refused({ ...base, simulation: { ...base.simulation, events } }, 'not_a_policy_denial');
 });
 
@@ -853,7 +864,7 @@ test('the helper call comes first, and only host error events attribute the deni
 test('the structured denial is the policy\'s own code, followed by the asset\'s failure', () => {
   // The policy raising another code while the printed log and the asset report NoTupleMatched.
   const events = realEvents('denial');
-  for (const i of [16, 17]) events[i].event.body.v0.topics[1] = xdr.ScVal.scvError(xdr.ScError.sceContract(7));
+  for (const i of [16, 17]) events[i].event.body.v0.topics[1] = xdr.ScVal.scvError(xdr.ScError.sceContract(3906));
   refused(realCase('denial', { ...REAL.denial.simulation, events: encode(events) }), 'not_a_policy_denial');
   // The asset's failure recorded before the policy raised anything.
   const moved = [...REAL.denial.simulation.events];
@@ -932,7 +943,7 @@ test('stellar-rpc 30.0.1: a denial whose error is the host error alone is read f
   // The real 30.0.0 testnet denial with its printed log removed is what 30.0.1 returns for the same call.
   const real = validateLiveCase(realCase('denial', hostOnly(REAL.denial.simulation)));
   assert.equal(real.outcome, 'deny', JSON.stringify(real));
-  assert.deepEqual([real.enforcer, real.code], [REAL.provenance.candidate_policy, 6]);
+  assert.deepEqual([real.enforcer, real.code], [REAL.provenance.candidate_policy, 3905]);
 });
 
 test('stellar-rpc 30.0.1: the structured events alone attribute the denial as strictly as the printed log', () => {
@@ -944,7 +955,7 @@ test('stellar-rpc 30.0.1: the structured events alone attribute the denial as st
   refused({ ...base, simulation: events({ account: PROBE.helper }) }, 'not_a_policy_denial');
   refused({ ...base, simulation: events({ failedAuthBy: PROBE.helper }) }, 'not_a_policy_denial');
   // Another policy code is a decision, but not this case's denial.
-  refused({ ...base, simulation: events({ code: 7 }) }, 'policy_code');
+  refused({ ...base, simulation: events({ code: 3906 }) }, 'policy_code');
   // Without events nothing is left to read: no decision.
   refused({ ...base, simulation: { ...hostOnly(base.simulation), events: [] } }, 'no_diagnostic_events');
   refused({ ...base, simulation: { ...hostOnly(base.simulation), events: undefined } }, 'no_diagnostic_events');
@@ -969,7 +980,7 @@ test('stellar-rpc 30.0.1: a helper refusal in the structured events alone is a f
 test('stellar-rpc 30.0.0: a printed log must agree with the structured events', () => {
   const base = F.denialSample();
   // Printed: the policy's 6. Structured: another code from the policy, and the account failing with it.
-  const other = F.callEvents(base.entries, { amount: PROBE.denialAmount, denial: { code: 7 } });
+  const other = F.callEvents(base.entries, { amount: PROBE.denialAmount, denial: { code: 3906 } });
   refused({ ...base, simulation: { ...base.simulation, events: other } }, 'not_a_policy_denial');
   // An extra line that is no event log is not a printed denial.
   refused({ ...base, simulation: { ...base.simulation, error: `${HOST_ONLY}\n\nsomething else` } }, 'not_a_policy_denial');

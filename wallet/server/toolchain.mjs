@@ -5,8 +5,10 @@ import { StrKey } from '@stellar/stellar-sdk';
 import { ACCOUNT_WASM, freezeCopy } from '../shared/approval.mjs';
 import { WALLET_NETWORKS } from '../shared/networks.mjs';
 import { RawJson, parseJsonExact, requestText } from './raw-json.mjs';
+import { syncParent, writeDurableEntry } from './durability.mjs';
 import { runTool } from './tool.mjs';
 import { checkProposalSpec } from '../shared/proposal.mjs';
+import { POLICY_TEMPLATE_FAMILY } from '../shared/policy-errors.mjs';
 
 const HASH = /^[0-9a-f]{64}$/;
 const FILES = ['Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'rustfmt.toml', 'src/contract.rs', 'src/lib.rs'];
@@ -83,7 +85,14 @@ export function bindWorkRoot(workRoot, network) {
     return;
   }
   if (network.name !== 'testnet' && readdirSync(workRoot).some((name) => name.startsWith('wallet-session-'))) refused();
-  save(path, JSON.stringify({ network: network.name, networkId: network.networkId }));
+  writeDurableEntry(path, JSON.stringify({ network: network.name, networkId: network.networkId }));
+}
+
+export function createSessionRoot(workRoot, network) {
+  bindWorkRoot(workRoot, network);
+  const root = mkdtempSync(join(workRoot, 'wallet-session-'));
+  syncParent(root);
+  return root;
 }
 
 /**
@@ -95,7 +104,7 @@ export class WalletToolchain {
   #config; #root; #runner; #records = new Map(); #artifacts = new Map(); #trustArgs; #network;
 
   constructor({ executable, workRoot, rpcUrl, registrySnapshot, registryRoots, registryMinimumVersion, runner = runTool, buildEnvironment = {},
-    network, registryPublishedPath = null }) {
+    network, registryPublishedPath = null }, sessionRoot) {
     const url = new URL(rpcUrl);
     if (!Object.values(WALLET_NETWORKS).includes(network)) refuse();
     this.#network = network;
@@ -104,9 +113,8 @@ export class WalletToolchain {
       || !integer(registryMinimumVersion, 1, Number.MAX_SAFE_INTEGER)
       || Buffer.byteLength(registrySnapshot) > 2 * 1024 * 1024 || Buffer.byteLength(registryRoots) > 256 * 1024) refuse();
     new RawJson(registrySnapshot); new RawJson(registryRoots);
-    bindWorkRoot(workRoot, network);
-    this.#root = mkdtempSync(join(workRoot, 'wallet-session-'));
-    this.#config = { executable, rpcUrl, registrySnapshot, registryMinimumVersion, buildEnvironment, registryPublishedPath };
+    this.#root = sessionRoot ?? createSessionRoot(workRoot, network);
+    this.#config = { executable, registrySnapshot, registryMinimumVersion, buildEnvironment, registryPublishedPath };
     this.#runner = runner;
     save(join(this.#root, 'registry.signed.json'), registrySnapshot);
     save(join(this.#root, 'registry-roots.json'), registryRoots);
@@ -140,7 +148,8 @@ export class WalletToolchain {
     try {
       if (!HASH.test(transactionHash) || !StrKey.isValidContract(accountAddress) || this.#records.size >= 8) refuse();
       const directory = this.#directory();
-      const record = await this.#call(directory, 'record', ['--tx-hash', transactionHash, '--rpc-url', this.#config.rpcUrl, '--network', this.#network.passphrase],
+      const record = await this.#call(directory, 'record', ['--tx-hash', transactionHash, '--rpc-source', this.#network.name,
+        '--rpc-sources', join(this.#root, 'rpc-sources.json'), '--network', this.#network.passphrase],
         (text) => JSON.parse(text, (_key, value, context) => typeof value === 'number' && !Number.isSafeInteger(value)
           && /^-?\d+$/.test(context?.source ?? '') ? BigInt(context.source) : value));
       const bundle = record.bundle;
@@ -175,7 +184,7 @@ export class WalletToolchain {
       save(join(directory, 'decisions.json'), JSON.stringify(decisions));
       const synthesis = await this.#call(directory, 'synthesize', ['--bundle', record.file, '--selected-authorizer', account.address,
         '--account', join(directory, 'account.json'), '--signed-registry', join(this.#root, 'registry.signed.json'), ...this.#trustArgs,
-        '--decisions', join(directory, 'decisions.json'), '--template-family', 'policy-templates/scope@1']);
+        '--decisions', join(directory, 'decisions.json'), '--template-family', POLICY_TEMPLATE_FAMILY]);
       const spec = synthesis.spec;
       const rule = spec?.rules?.[0];
       if (!HASH.test(synthesis.spec_hash) || spec?.network_id !== this.#network.networkId || spec.smart_account?.address !== account.address

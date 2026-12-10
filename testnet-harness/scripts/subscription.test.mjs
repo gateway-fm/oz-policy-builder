@@ -107,12 +107,12 @@ function controlFixture(mode = '') {
     },
     simulatedTransfer: async (_run, request) => {
       controls++;
-      let enforcer = run.policy; let code = 6;
+      let enforcer = run.policy; let code = 3905;
       if (request.token) { enforcer = run.account; code = 3002; }
       else if (request.signer === 'payer') { enforcer = run.account; code = 3016; }
-      else if (request.signer === 'none') code = 1;
+      else if (request.signer === 'none') code = 3900;
       else if (charges === 1) { enforcer = run.subscription.policy_address; code = 3221; }
-      else if (charges === 2) code = 7;
+      else if (charges === 2) code = 3906;
       if (mode === 'late repeat' && charges === 1) ledger += 12;
       if (mode === 'wrong enforcer' && charges === 1) enforcer = run.policy;
       return { result: mode === 'unexpected permit' ? 'permit' : 'deny', ledger,
@@ -135,7 +135,7 @@ test('subscription controls prove exact tuple, early repeat, next window and unm
   const charges = journal.steps.filter((s) => s.result === 'confirmed_charge');
   assert.ok(charges[1].ledger >= charges[0].ledger + 12);
   assert.ok(journal.steps.at(-1).ledger >= charges[1].ledger + 12);
-  assert.equal(journal.steps.at(-1).code, 7);
+  assert.equal(journal.steps.at(-1).code, 3906);
   await assert.rejects(runSubscriptionControls('/unused', f.deps), /already started/);
 });
 for (const mode of ['late repeat', 'wrong enforcer', 'unexpected permit', 'unfunded token', 'timeout']) {

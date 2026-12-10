@@ -47,9 +47,9 @@ fn captured_sac_executes_real_target_balances_and_policy_denial_rollback() {
     assert_eq!(original["captured_reads"].as_array().unwrap().len(), 3);
     assert!(original["undeclared_reads"].as_array().unwrap().is_empty());
     assert_eq!(cases[1]["case_id"], "target:argument-denial:0");
-    assert_eq!(cases[1]["refusal_code"], 6);
+    assert_eq!(cases[1]["refusal_code"], 3905);
     assert_eq!(cases[2]["case_id"], "target:empty-signers:0");
-    assert_eq!(cases[2]["refusal_code"], 1);
+    assert_eq!(cases[2]["refusal_code"], 3900);
     for case in &cases[1..] {
         assert_eq!(case["refusal_contract"], value["policy_address"]);
         assert_eq!(case["state_before_hash"], case["state_after_hash"]);

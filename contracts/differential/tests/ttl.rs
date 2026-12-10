@@ -57,10 +57,10 @@ use stellar_accounts::smart_account::{ContextRule, ContextRuleType, Signer};
 /// relative to the window the artifact actually enforces.
 /// `PolicyError::CallCountExceeded` in the generated artifact. Named here so a test asserts the
 /// reason a call was refused rather than merely that it was.
-const CALL_COUNT_EXCEEDED: u32 = 7;
+const CALL_COUNT_EXCEEDED: u32 = 3906;
 
 /// `PolicyError::MissingState`, likewise named so a refusal is asserted by its reason.
-const MISSING_STATE: u32 = 8;
+const MISSING_STATE: u32 = 3907;
 
 /// The per-installation call cap compiled into the golden policy. A constant rather than a local
 /// per test: two spellings of the same compiled-in number is how a test starts passing against a
@@ -478,7 +478,7 @@ fn installing_after_expiry_is_rejected_without_writing_state() {
     match client.try_install(&0u32, &rule, &account) {
         Err(Ok(error)) => assert_eq!(
             error,
-            soroban_sdk::Error::from_contract_error(9),
+            soroban_sdk::Error::from_contract_error(3908),
             "expired installation must fail with RuleExpired"
         ),
         other => panic!("expired installation must be refused: {other:?}"),

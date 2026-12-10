@@ -9,6 +9,7 @@ import { isMainModule } from './cli-entry.mjs';
 import { contractCall, denialCode, entryAddress, i128, signForSmartAccount } from './lib.mjs';
 import { subscriptionConfig } from './subscription.mjs';
 import * as rpc from './rpc.mjs';
+import { POLICY_ERRORS as E } from '../../wallet/shared/policy-errors.mjs';
 
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
 const positiveLedger = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffff_ffff;
@@ -121,20 +122,20 @@ export async function runSubscriptionControls(dir, overrides = {}) {
   try {
     const generated = run.policy;
     const spending = config.policy_address;
-    await deny('larger_amount', { amount: (BigInt(run.amount) + 1n).toString() }, [[generated, 6], [spending, 3221]]);
+    await deny('larger_amount', { amount: (BigInt(run.amount) + 1n).toString() }, [[generated, E.NoTupleMatched], [spending, 3221]]);
     requireThat(BigInt(run.amount) > 1n, 'split-charge control needs amount > 1');
-    await deny('split_charge', { amount: (BigInt(run.amount) / 2n).toString() }, [[generated, 6]]);
-    await deny('wrong_recipient', { to: run.payer }, [[generated, 6]]);
+    await deny('split_charge', { amount: (BigInt(run.amount) / 2n).toString() }, [[generated, E.NoTupleMatched]]);
+    await deny('wrong_recipient', { to: run.payer }, [[generated, E.NoTupleMatched]]);
     await deny('wrong_token', { token: config.other_token }, [[run.account, 3002]]);
     await deny('wrong_signer', { signer: 'payer' }, [[run.account, 3016]]);
-    await deny('zero_signers', { signer: 'none' }, [[generated, 1], [spending, 3223]]);
+    await deny('zero_signers', { signer: 'none' }, [[generated, E.ZeroSigners], [spending, 3223]]);
     const first = await charge('first_charge');
     await deny('early_repeat', {}, [[spending, 3221]], first + config.period_ledgers);
     await waitUntil(first + config.period_ledgers);
     const second = await charge('next_window_charge');
     requireThat(second >= first + config.period_ledgers, 'second charge was confirmed before the next window');
     await waitUntil(second + config.period_ledgers);
-    await deny('count_cap', {}, [[generated, 7]]);
+    await deny('count_cap', {}, [[generated, E.CallCountExceeded]]);
     journal.status = 'completed'; save();
   } catch (error) {
     journal.status = 'incomplete'; if (run !== null) save(); throw error;

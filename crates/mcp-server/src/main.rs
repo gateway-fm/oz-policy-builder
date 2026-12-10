@@ -332,19 +332,7 @@ fn internal_tool_err(error: impl std::fmt::Display) -> CallToolResult {
     ))
 }
 
-/// How a server words a failed RPC read for its client.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RpcErrorText {
-    /// A stdio server: one user, reading an endpoint they named, in their own trust domain, as
-    /// the CLI does. The endpoint's words are theirs, and the useful part of the error.
-    Verbatim,
-    /// A hosted server: the endpoint is the operator's, and its words reach whoever holds the
-    /// token. A transport error quotes the URL, path included, where providers put API keys; a
-    /// JSON-RPC error carries the endpoint's message and data; a reply can reflect the request
-    /// or name anything as its network. Only the category reaches the client, as the authority
-    /// scan (`scan_tool_error`) and target capture already report it.
-    Withheld,
-}
+use ozpb_toolkit::{rpc_tool_err, RpcErrorText};
 
 impl PolicyBuilderServer {
     /// Hosted servers, the ones with an endpoint policy, withhold endpoint text.
@@ -354,52 +342,6 @@ impl PolicyBuilderServer {
             None => RpcErrorText::Verbatim,
         }
     }
-}
-
-/// The stable code of a failed RPC read.
-fn rpc_error_code(error: &ozpb_source_rpc::RpcError) -> ozpb_api_types::ErrorCode {
-    use ozpb_api_types::ErrorCode as EC;
-    use ozpb_source_rpc::RpcError as E;
-    match error {
-        E::NotFound(_) => EC::ETxNotFound,
-        E::NetworkMismatch { .. } => EC::ENetworkMismatch,
-        E::EnvelopeTooLarge(_) => EC::EResourceLimit,
-        E::EnvelopeParse(_) => EC::EEnvelopeParse,
-        E::UnsupportedEnvelope(_) => EC::EUnsupportedEnvelope,
-        _ => EC::ERpc,
-    }
-}
-
-/// A failed RPC read as a tool error, worded as `text` says. Withheld, an error keeps its code
-/// and its words only where nothing in them came from the endpoint: the caller's own envelope
-/// refused before any request, the caller's transaction hash, and the protocol numbers.
-fn rpc_tool_err(error: ozpb_source_rpc::RpcError, text: RpcErrorText) -> ToolError {
-    use ozpb_source_rpc::RpcError as E;
-    let code = rpc_error_code(&error);
-    let message = match (text, &error) {
-        (RpcErrorText::Verbatim, _)
-        | (
-            RpcErrorText::Withheld,
-            E::EnvelopeTooLarge(_)
-            | E::EnvelopeParse(_)
-            | E::UnsupportedEnvelope(_)
-            | E::NotFound(_)
-            | E::UnsupportedProtocol { .. },
-        ) => error.to_string(),
-        (RpcErrorText::Withheld, E::NetworkMismatch { .. }) => {
-            "E_NETWORK_MISMATCH: the RPC endpoint reports a different network than the one \
-             requested (endpoint detail withheld)"
-                .to_string()
-        }
-        (RpcErrorText::Withheld, E::Transport(_)) => {
-            "E_RPC: the RPC endpoint could not be reached (endpoint detail withheld)".to_string()
-        }
-        (RpcErrorText::Withheld, _) => {
-            "E_RPC: the RPC endpoint did not give a usable answer (endpoint detail withheld)"
-                .to_string()
-        }
-    };
-    ToolError::new(code, message)
 }
 
 #[tool_router(router = tool_router)]
@@ -955,7 +897,7 @@ pub(crate) mod tests {
             if raw.to_string().contains(SECRET) {
                 leaked_raw.insert(read.to_string());
             }
-            let code = rpc_error_code(&raw);
+            let code = ozpb_toolkit::rpc_error_code(&raw);
             let withheld = rpc_tool_err(raw, RpcErrorText::Withheld);
             assert_eq!(withheld.code, code, "{read}");
             let wire = serde_json::to_string(&tool_err(withheld)).unwrap();

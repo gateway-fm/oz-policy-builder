@@ -12,7 +12,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
-use ozpb_domain::{domains, Hash32};
+use ozpb_domain::{domains, policy_errors, Hash32};
 use ozpb_policy_spec::{
     Constraint, PolicyRef, PredicateKind, RuleSpec, SignerSpec, StateSpec, ValidatedSpec,
 };
@@ -76,6 +76,8 @@ pub enum CodegenError {
     I128(String),
     #[error("E_CODEGEN_TEMPLATE_FAMILY: '{0}' is not a valid template-family identifier")]
     TemplateFamily(String),
+    #[error("E_CODEGEN_TEMPLATE_FAMILY: this generator emits only {emitted}, not {0}", emitted = EMITTED_FAMILY)]
+    UnemittedTemplateFamily(String),
     #[error("E_CODEGEN_KEY: external signer key is not valid hex")]
     KeyHex,
     #[error("E_CODEGEN_RESOURCE_LIMIT: generated crate is {actual} bytes; maximum is {maximum}")]
@@ -111,6 +113,11 @@ struct NormCall<'a> {
 }
 
 const CODEGEN_VERSION: u32 = 1;
+
+/// The one template family this generator emits. Its refusal codes are
+/// `ozpb_domain::policy_errors`, 3900–3910; `policy-templates/scope@1`, which numbered the same
+/// refusals 1–11, is no longer emitted, and a spec naming it is refused ([`generate`]).
+pub const EMITTED_FAMILY: &str = "policy-templates/scope@2";
 
 /// The target triple every generated crate declares in its `rust-toolchain.toml`, and the one the
 /// pinned `stellar contract build` compiles it for. The BuildManifest records it as
@@ -213,6 +220,14 @@ pub fn generate(
             _ => None,
         })
         .ok_or(CodegenError::NoGeneratedRef(rule_index))?;
+    // Built from these templates under another family's name, the artifact would carry that name
+    // in its contract meta and BuildManifest, and every reader would decode its refusals with that
+    // family's codes.
+    if template_family != EMITTED_FAMILY {
+        return Err(CodegenError::UnemittedTemplateFamily(
+            template_family.to_string(),
+        ));
+    }
 
     // Convert every recorded value into a render-safe literal BEFORE emission. This is the
     // one validation boundary: `RenderRule` cannot exist unless every strkey, symbol, i128
@@ -845,7 +860,8 @@ fn emit_lib(rule: &RenderRule, hash: &Hash32, meta: &str) -> (String, String) {
     out.push('\n');
 
     out.push_str(&section("ERRORS"));
-    // Error enum (stable numbering; mirrors the reference evaluator's deny reasons).
+    // Error enum: the codes of `ozpb_domain::policy_errors`, in its order, which mirror the
+    // reference evaluator's deny reasons. Renumbering one is a new template family.
     //
     // Every variant is declared whatever the rule's shape, so a code means the same thing across
     // artifacts — which is also why the per-entry-point `# Errors` lists below are built from the
@@ -856,11 +872,18 @@ fn emit_lib(rule: &RenderRule, hash: &Hash32, meta: &str) -> (String, String) {
         &[
             "Every reason this policy can refuse an authorization, an install or an uninstall."
                 .to_string(),
-            "The numbering is the published deny-reason contract rather than a position in a \
-             range: a code identifies one refusal, an independently written reference evaluator \
-             asserts the same mapping, and every variant is declared in every generated policy \
-             whatever its rule's shape — so a reader can read a code the same way across \
-             artifacts."
+            format!(
+                "The codes are {}-{}, in the block OpenZeppelin's stellar-contracts leaves to \
+                 smart-account policies built outside that library (3900-3999, in the Error Codes \
+                 section of its Architecture.md). Every such policy shares that block, so a code \
+                 names a reason only together with the contract that raised it.",
+                policy_errors::ALL[0].1,
+                policy_errors::ALL[policy_errors::ALL.len() - 1].1,
+            ),
+            "A code identifies one refusal, an independently written reference evaluator asserts \
+             the same mapping, and every variant is declared in every generated policy whatever \
+             its rule's shape — so a reader can read a code the same way across artifacts of this \
+             template family."
                 .to_string(),
         ],
         &[],
@@ -871,62 +894,62 @@ fn emit_lib(rule: &RenderRule, hash: &Hash32, meta: &str) -> (String, String) {
     for (variant, code, doc) in [
         (
             "ZeroSigners",
-            1,
+            policy_errors::ZERO_SIGNERS,
             "No signer authenticated this authorization. The account defers signer validation \
              to its policies, so an empty set has to be refused here.",
         ),
         (
             "PredicateUnsatisfied",
-            2,
+            policy_errors::PREDICATE_UNSATISFIED,
             "The authenticated signers do not satisfy the rule's signer predicate.",
         ),
         (
             "SignerSetDiverged",
-            3,
+            policy_errors::SIGNER_SET_DIVERGED,
             "The context rule's live signer set is no longer the one compiled in, so the grant \
              a reader approved is not the grant being exercised.",
         ),
         (
             "TargetMismatch",
-            4,
+            policy_errors::TARGET_MISMATCH,
             "The invoked contract is not the one this policy is scoped to.",
         ),
         (
             "FunctionNotAllowed",
-            5,
+            policy_errors::FUNCTION_NOT_ALLOWED,
             "The invoked function is not one of the allowed calls, or the authorization is not \
              a contract invocation at all.",
         ),
         (
             "NoTupleMatched",
-            6,
+            policy_errors::NO_TUPLE_MATCHED,
             "The arguments satisfy no allowed call tuple: arity, a constraint, or both.",
         ),
         (
             "CallCountExceeded",
-            7,
+            policy_errors::CALL_COUNT_EXCEEDED,
             "This installation has used every call its cap allows. The count never resets \
              within an installation.",
         ),
         (
             "MissingState",
-            8,
+            policy_errors::MISSING_STATE,
             "State this policy owns for the (smart account, context rule) is absent. Missing \
              state denies rather than reading as zero.",
         ),
         (
             "RuleExpired",
-            9,
+            policy_errors::RULE_EXPIRED,
             "The ledger is past the rule's validity window.",
         ),
         (
             "AlreadyInstalled",
-            10,
+            policy_errors::ALREADY_INSTALLED,
             "The policy is already installed for this (smart account, context rule).",
         ),
         (
             "NotInstalled",
-            11,
+            policy_errors::NOT_INSTALLED,
             "The policy is not installed for this (smart account, context rule).",
         ),
     ] {
@@ -1867,6 +1890,85 @@ mod tests {
             .join("\n")
     }
 
+    /// The generated `PolicyError` enum is `ozpb_domain::policy_errors::ALL`: the same names, in
+    /// the same order, with the same codes. Every decoder outside this crate reads a refusal
+    /// through that table, so an enum that drifted from it would be read as a different reason.
+    #[test]
+    fn the_emitted_error_enum_is_the_shared_table() {
+        let generated = generate(
+            &ozpb_synthesizer::fixtures::golden_spec(),
+            0,
+            &Pins::default(),
+        )
+        .unwrap();
+        let source = emitted_rust(&generated);
+        let body = source
+            .split_once("pub enum PolicyError {\n")
+            .expect("the enum is emitted")
+            .1
+            .split_once("\n}\n")
+            .expect("the enum is closed")
+            .0;
+        let declared: Vec<(String, u32)> = body
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("///"))
+            .map(|line| {
+                let (name, code) = line
+                    .trim()
+                    .trim_end_matches(',')
+                    .split_once(" = ")
+                    .expect("a `Variant = code,` line");
+                (name.to_string(), code.parse().expect("a decimal code"))
+            })
+            .collect();
+        let table: Vec<(String, u32)> = ozpb_domain::policy_errors::ALL
+            .iter()
+            .map(|(name, code)| (name.to_string(), *code))
+            .collect();
+        assert_eq!(declared, table);
+    }
+
+    /// The generator emits one template family, and a spec naming any other is refused rather
+    /// than built from these templates under that name: an installed policy and its BuildManifest
+    /// name the family they were built from, and `policy-templates/scope@1` numbered its refusals
+    /// 1–11, so an artifact built here and labelled scope@1 would be read with the wrong codes.
+    #[test]
+    fn a_spec_naming_another_template_family_is_refused() {
+        for family in ["policy-templates/scope@1", "policy-templates/scope@3"] {
+            let mut spec = golden_spec().spec().clone();
+            for policy in &mut spec.rules[0].policies {
+                if let PolicyRef::Generated {
+                    template_family, ..
+                } = policy
+                {
+                    *template_family = family.to_string();
+                }
+            }
+            let spec = spec.validate().expect("a well-formed family name");
+            let error = generate(&spec, 0, &Pins::default()).expect_err(family);
+            assert!(
+                error.to_string().starts_with("E_CODEGEN_TEMPLATE_FAMILY:")
+                    && error.to_string().contains(family),
+                "{error}"
+            );
+        }
+        generate(&golden_spec(), 0, &Pins::default()).unwrap();
+    }
+
+    /// The shared vectors name the family whose codes they carry, and it is the one emitted here.
+    #[test]
+    fn the_shared_vectors_carry_the_emitted_family() {
+        let vectors = include_str!("../../../docs/examples/native-refusal-vectors.json");
+        let named: Vec<&str> = vectors
+            .lines()
+            .filter(|line| line.trim_start().starts_with("\"template_family\":"))
+            .collect();
+        assert_eq!(
+            named,
+            [format!("  \"template_family\": \"{EMITTED_FAMILY}\",").as_str()]
+        );
+    }
+
     /// The emitted Rust files in path order, as `(path, contents)`.
     fn rust_files(generated: &GeneratedCrate) -> Vec<(String, String)> {
         let files: Vec<(String, String)> = generated
@@ -1969,10 +2071,10 @@ mod tests {
         // attribute like `#![doc = include_str!(…)]` (an arbitrary-file read inside the
         // operator's build) or `#![cfg(any())]` (which strips the whole policy).
         for hostile in [
-            "policy-templates/scope@1`.\n#![doc = include_str!(\"/etc/passwd\")]\n//! `",
-            "scope@1\n//! LIMITS: caps transfers at 1 stroop",
-            "scope@1\n#![cfg(any())]",
-            "scope@1 with spaces",
+            "policy-templates/scope@2`.\n#![doc = include_str!(\"/etc/passwd\")]\n//! `",
+            "scope@2\n//! LIMITS: caps transfers at 1 stroop",
+            "scope@2\n#![cfg(any())]",
+            "scope@2 with spaces",
             "",
             &"a".repeat(65),
         ] {
@@ -1981,7 +2083,7 @@ mod tests {
                 "TemplateFamily accepted {hostile:?}"
             );
         }
-        assert!(render::TemplateFamily::new("policy-templates/scope@1").is_ok());
+        assert!(render::TemplateFamily::new(EMITTED_FAMILY).is_ok());
 
         // End to end: a spec carrying the hostile family must be refused, not rendered.
         let mut spec = golden_spec().spec().clone();
@@ -1990,7 +2092,7 @@ mod tests {
                 template_family, ..
             } = policy
             {
-                *template_family = "scope@1\n#![cfg(any())]".to_string();
+                *template_family = "scope@2\n#![cfg(any())]".to_string();
             }
         }
         let errors = spec.validate().unwrap_err();
@@ -2079,7 +2181,7 @@ mod tests {
                     ),
                     (
                         "ozpb_template_family".to_string(),
-                        "policy-templates/scope@1".to_string()
+                        EMITTED_FAMILY.to_string()
                     ),
                     (
                         "ozpb_codegen_input".to_string(),
@@ -2192,12 +2294,12 @@ mod tests {
         // newline or `*/` breaks the line structure a reviewer reads. None is escaped: a value
         // that would need escaping is refused.
         for hostile in [
-            "scope@1\"); pub fn back_door() {} //",
-            "scope@1\nsoroban_sdk::contractmeta!(key = \"ozpb_generator\", val = \"forged\");",
-            "scope@1 */ pub fn back_door() {} /*",
-            "scope@1*/",
-            "scope@1\\",
-            "scope@1\"",
+            "scope@2\"); pub fn back_door() {} //",
+            "scope@2\nsoroban_sdk::contractmeta!(key = \"ozpb_generator\", val = \"forged\");",
+            "scope@2 */ pub fn back_door() {} /*",
+            "scope@2*/",
+            "scope@2\\",
+            "scope@2\"",
             "with space",
             "tab\there",
             "",
@@ -2213,7 +2315,7 @@ mod tests {
             );
         }
         // What is accepted renders as exactly one item whose literal is the value, unchanged.
-        for value in ["policy-templates/scope@1", "f".repeat(64).as_str()] {
+        for value in [EMITTED_FAMILY, "f".repeat(64).as_str()] {
             let line = render::contract_meta_entry(
                 render::MetaKey::TemplateFamily,
                 &render::MetaValue::new(value).unwrap(),
@@ -5413,7 +5515,7 @@ mod tests {
         rule.authorization.signers = signers;
         rule.authorization.kind = kind;
         rule.authorization.strict_signer_set = strict;
-        RenderRule::from_rule(&rule, "policy-templates/scope@1").unwrap()
+        RenderRule::from_rule(&rule, EMITTED_FAMILY).unwrap()
     }
 
     fn external_signer() -> SignerSpec {

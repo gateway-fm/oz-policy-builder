@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
-//! GENERATED POLICY — template family `policy-templates/scope@1`.
+//! GENERATED POLICY — template family `policy-templates/scope@2`.
 //! Normalized codegen input hash:
-//! f5c73c5c5705cba01abd7184a81beeee2b230d00c9bceae0d6abf9295cfc7aa5
+//! 95bf9c3d0ff8702d3f833cf53a7d8f32c2f720a7c72891118ed3f9dfa859147d
 //!
 //! DO NOT EDIT BY HAND: any manual change switches this artifact to CUSTOM
 //! SOURCE MODE (architecture §4.4) — spec conformance, differential testing,
@@ -39,8 +39,8 @@ pub mod contract;
 // BuildManifest, not here: they would make one grant shape a different Wasm per
 // spec.
 soroban_sdk::contractmeta!(key = "ozpb_generator", val = "oz-policy-builder/codegen@1");
-soroban_sdk::contractmeta!(key = "ozpb_template_family", val = "policy-templates/scope@1");
+soroban_sdk::contractmeta!(key = "ozpb_template_family", val = "policy-templates/scope@2");
 soroban_sdk::contractmeta!(
     key = "ozpb_codegen_input",
-    val = "f5c73c5c5705cba01abd7184a81beeee2b230d00c9bceae0d6abf9295cfc7aa5"
+    val = "95bf9c3d0ff8702d3f833cf53a7d8f32c2f720a7c72891118ed3f9dfa859147d"
 );

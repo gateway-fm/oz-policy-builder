@@ -12,7 +12,7 @@ unless it passes exactly once.
 One context rule on the native asset's Stellar Asset Contract, permitting exactly one recorded
 `transfer(SELF, G recipient, amount)` with an exact amount of at most 1,000,000 stroops (the
 bound the live check needs for its one-stroop-more denial) and a call cap, for one Ed25519
-delegate, enforced by a generated `policy-templates/scope@1` policy with no reviewed policy
+delegate, enforced by a generated `policy-templates/scope@2` policy with no reviewed policy
 composed beside it. It is installed into OpenZeppelin's 0.7.3 example smart account,
 recognized by its exact code hash
 ([Soroban dependencies](SOROBAN-DEPENDENCIES.md#account-073-ghsa-jpg9-m7w4-c7wc)), whose owner

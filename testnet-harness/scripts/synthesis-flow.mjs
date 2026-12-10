@@ -11,12 +11,13 @@ import { isMainModule } from './cli-entry.mjs';
 import { parseJsonExact } from './raw-json.mjs';
 import { composedPolicies, SPENDING_LIMIT_WASM, SPENDING_MODEL_GAP, subscriptionConfig } from './subscription.mjs';
 import { writeJson } from './rpc.mjs';
+import { POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const NETWORK = 'Test SDF Network ; September 2015';
 const NETWORK_ID = createHash('sha256').update(NETWORK).digest('hex');
 const HASH = /^[0-9a-f]{64}$/;
-const TEMPLATE = 'policy-templates/scope@1';
+const TEMPLATE = POLICY_TEMPLATE_FAMILY;
 const HORIZON = 17_280;
 const fail = (message) => { throw new Error(message); };
 const requireThat = (condition, message) => { if (!condition) fail(message); };

@@ -105,6 +105,12 @@ node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.ex
 
 say() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 field() { node -p 'require(process.argv[1])[process.argv[2]]' "$RUN/run.json" "$1"; }
+# A generated policy's refusal code by name, from the table every reader shares
+# (wallet/shared/policy-errors.mjs, held to crates/domain's by the wallet's tests).
+policy_code() {
+    node --input-type=module -e 'const { POLICY_ERRORS } = await import(process.argv[1]); const code = POLICY_ERRORS[process.argv[2]]; if (!Number.isInteger(code)) process.exit(1); console.log(code)' \
+        "$ROOT/wallet/shared/policy-errors.mjs" "$1"
+}
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 RUN="${OZPB_HARNESS_OUT:-$HARNESS/runs/$RUN_ID}"
@@ -241,9 +247,11 @@ if [ "$WALKTHROUGH" = subscription ]; then
 else
 say "5. permit exactly the recorded transfer, once; deny the rest"
 node "$SCRIPTS/invoke.mjs" --run-dir "$RUN" --amount "$AMOUNT" --to "$RECIPIENT" --expect permit
-node "$SCRIPTS/invoke.mjs" --run-dir "$RUN" --amount "$((AMOUNT + 1))" --to "$RECIPIENT" --expect deny:6
-node "$SCRIPTS/invoke.mjs" --run-dir "$RUN" --amount "$AMOUNT" --to "$OTHER" --expect deny:6
-node "$SCRIPTS/invoke.mjs" --run-dir "$RUN" --amount "$AMOUNT" --to "$RECIPIENT" --expect deny:7
+NO_TUPLE_MATCHED="$(policy_code NoTupleMatched)"
+CALL_COUNT_EXCEEDED="$(policy_code CallCountExceeded)"
+node "$SCRIPTS/invoke.mjs" --run-dir "$RUN" --amount "$((AMOUNT + 1))" --to "$RECIPIENT" --expect "deny:$NO_TUPLE_MATCHED"
+node "$SCRIPTS/invoke.mjs" --run-dir "$RUN" --amount "$AMOUNT" --to "$OTHER" --expect "deny:$NO_TUPLE_MATCHED"
+node "$SCRIPTS/invoke.mjs" --run-dir "$RUN" --amount "$AMOUNT" --to "$RECIPIENT" --expect "deny:$CALL_COUNT_EXCEEDED"
 fi
 
 say "6. inspect the grant, revoke it as owner, and require the account to refuse the removed rule"

@@ -128,7 +128,7 @@ are unavailable. Optional `liveHelper` names the contract ID of the deployed ato
 (see [Testnet deployment](ATOMIC-LIVE-HELPER.md#testnet-deployment)); without it the
 live-enforcement layer is unavailable. The backend never trusts that ID: it reads the helper's code
 back and requires the reviewed hash before every check. The CLI and optional Stellar and native binaries must be executable regular files. Configuration, registry and executable paths cannot
-be symlinks or writable by other users. Arbitrary environment overrides are refused, builds
+be symlinks or writable by other users. Each containing directory must belong to the operator or root and deny group and other writes. Root-owned sticky temporary directories can contain an operator-owned child. These checks cover Unix owners and mode bits. When access-control lists are enabled, check that they give no other user write or delete-child access to these paths. Install private copies under the operator’s home if a shared package-manager directory has broader permissions. At startup the wallet copies the CLI and any configured Stellar and native programs into a private directory for that session. Restart after upgrading a binary. The wallet records through its private named RPC source file, keeping endpoint credentials out of process arguments. Keep the work root on a filesystem that allows program execution and supports directory fsync so the wallet can persist journal entries before releasing authorizations or sending transactions. Stop the previous backend and let in-flight submissions finish before restarting against the same work root. Recovery reads earlier sessions when the backend starts. Arbitrary environment overrides are refused, builds
 run offline, and HTTP requests cannot select these settings.
 
 From the toolkit checkout:
@@ -700,8 +700,10 @@ It supports the grant this route generates from the sample transfer: one rule on
 native asset, one Ed25519 delegate, a call cap, and one exact-amount `transfer` to a G account
 of at most 1,000,000 stroops, so that the adjacent denial stays within the helper's bound. Two
 cases run: the exact transfer (`target:original:0`), which the candidate must permit, and one
-stroop more (`target:argument-denial:0`), which it must refuse with `NoTupleMatched` (6). This is
-two named cases, not the derived deny suite.
+stroop more (`target:argument-denial:0`), which it must refuse with `NoTupleMatched` (3905). This
+is two named cases, not the derived deny suite. The codes are those of template family
+`policy-templates/scope@2`; the runs recorded below, against `policy-templates/scope@1`
+candidates, show that family's 6 and 7 for the same refusals.
 
 1. **Prepare.** The backend reads, through the operator RPC: the helper's instance and code,
    which must run the reviewed helper Wasm and stay live past the signatures' expiry; the
@@ -999,7 +1001,7 @@ three uses per installation.
 under fresh signatures with the same bounds, reads the counter at 1 first, and only simulates it in
 enforce mode. It is never submitted. Only an answer from a node at or past the payment's ledger is
 judged. The result counts as the call cap refusing only when the response is the generated
-policy's own `CallCountExceeded` (7). That code must come from the account's authentication of
+policy's own `CallCountExceeded` (3906). That code must come from the account's authentication of
 exactly this envelope's entry, in the structured events and, where the RPC prints the event log
 into the error (stellar-rpc 30.0.0; 30.0.1 returns the host error alone), in that log too, with
 the same attribution rules as a [live denial](#live-enforcement-check). A permit of exactly this envelope
@@ -1224,7 +1226,7 @@ the transaction outside this route. Automatic browser recovery of this case rema
 
 ## Generated source support
 
-This integration supports the fixed `policy-templates/scope@1` generator and reproduces its
+This integration supports the fixed `policy-templates/scope@2` generator and reproduces its
 source/Wasm itself. Proposal import regenerates a permission description; it does not execute
 or install source code supplied in the proposal. Custom policy source is unavailable in this
 wallet. A custom-source review, risk acknowledgement and installation flow is not implemented.
