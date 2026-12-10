@@ -885,7 +885,7 @@ function PolicyBuilder() {
             checks the exact recipient and amount and counts the call. The wallet accepts the payment only with the asset&apos;s transfer
             event and the policy&apos;s counter read at 1 afterwards.</p>
           <p>The second try signs the same payment again, with fresh signatures, and only simulates it on {NETWORK.name}. It counts as refused
-            only if the policy itself raised CallCountExceeded (7) for exactly that transaction, answered by a node that has seen the
+            only if the policy itself raised CallCountExceeded (3906) for exactly that transaction, answered by a node that has seen the
             payment. Those signatures expire within about two and a half minutes. While the use is spent the policy refuses them; if
             it ever let one through, revoke at once.</p>
         </Details>

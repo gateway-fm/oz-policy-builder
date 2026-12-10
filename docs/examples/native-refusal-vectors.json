@@ -1,5 +1,19 @@
 {
   "schema": 1,
+  "template_family": "policy-templates/scope@2",
+  "policy_errors": {
+    "ZeroSigners": 3900,
+    "PredicateUnsatisfied": 3901,
+    "SignerSetDiverged": 3902,
+    "TargetMismatch": 3903,
+    "FunctionNotAllowed": 3904,
+    "NoTupleMatched": 3905,
+    "CallCountExceeded": 3906,
+    "MissingState": 3907,
+    "RuleExpired": 3908,
+    "AlreadyInstalled": 3909,
+    "NotInstalled": 3910
+  },
   "classes": [
     "original",
     "different_contract",
@@ -34,9 +48,23 @@
     8,
     9,
     10,
+    11,
     3000,
     3002,
     3016,
+    3899,
+    3900,
+    3901,
+    3902,
+    3903,
+    3904,
+    3905,
+    3906,
+    3907,
+    3908,
+    3909,
+    3910,
+    3911,
     4294967295
   ],
   "allowed": [
@@ -68,92 +96,92 @@
     [
       "wrong_signer",
       "policy",
-      1
+      3900
     ],
     [
       "wrong_signer",
       "policy",
-      2
+      3901
     ],
     [
       "wrong_signer",
       "policy",
-      3
+      3902
     ],
     [
       "signer_boundary",
       "policy",
-      1
+      3900
     ],
     [
       "signer_boundary",
       "policy",
-      2
+      3901
     ],
     [
       "signer_boundary",
       "policy",
-      3
+      3902
     ],
     [
       "zero_signers",
       "policy",
-      1
+      3900
     ],
     [
       "strict_set_mutation",
       "policy",
-      3
+      3902
     ],
     [
       "different_function",
       "policy",
-      5
+      3904
     ],
     [
       "arg_equality",
       "policy",
-      6
+      3905
     ],
     [
       "numeric_boundary",
       "policy",
-      6
+      3905
     ],
     [
       "different_address_arg",
       "policy",
-      6
+      3905
     ],
     [
       "arg_arity",
       "policy",
-      6
+      3905
     ],
     [
       "type_confusion",
       "policy",
-      6
+      3905
     ],
     [
       "tuple_cross_product",
       "policy",
-      6
+      3905
     ],
     [
       "call_count_boundary",
       "policy",
-      7
+      3906
     ],
     [
       "missing_state",
       "policy",
-      8
+      3907
     ],
     [
       "time_boundary",
       "policy",
-      9
+      3908
     ]
   ]
 }

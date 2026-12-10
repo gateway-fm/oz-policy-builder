@@ -20,7 +20,7 @@ stands. Security scope, threat model and known limits are in [AUDIT-SCOPE.md](AU
    reviewed target adapter. `contracts/two-payment-policy/src/contract.rs`: a third, one rule
    with two exact tuples of one function.
 4. [ECOSYSTEM-CONFORMANCE.md](ECOSYSTEM-CONFORMANCE.md) §15, the generated crate measured against
-   your `code-quality.md`: what it satisfies, nine argued divergences, and three upstream defects.
+   your `code-quality.md`: what it satisfies, eight argued divergences, and three upstream defects.
    §6 (events) and §3 (TTL) give the reasoning those rows cite. §2 says what the contract meta
    and the BuildManifest ([architecture §6.3](architecture.md#63-reproducibility-and-artifact-provenance))
    state, and that only reproduction establishes an artifact's origin.
@@ -74,10 +74,13 @@ stands. Security scope, threat model and known limits are in [AUDIT-SCOPE.md](AU
   `context_hash: BytesN<32>` where yours carry the `Context`, and `remaining_calls` where
   `spending_limit` carries `total_spent_in_period` (§6; §15, divergence 9). Its serialized size is
   asserted by `an_event_costs_what_the_conformance_record_says_it_costs` in `events.rs`.
-- **Errors.** One `#[contracterror] PolicyError`, codes 1–11, declared identically in every
-  generated policy and asserted against the evaluator's deny reasons. They do not take the next
-  ten-wide block after your policies' 3200–3227, which your next policy module would need (§15,
-  divergence 1).
+- **Errors.** One `#[contracterror] PolicyError`, codes 3900–3910, declared identically in every
+  generated policy and asserted against the evaluator's deny reasons. They sit in the block your
+  `Architecture.md` leaves to smart-account policies built outside your repository (its "Error
+  Codes" section, from [#928](https://github.com/OpenZeppelin/stellar-contracts/pull/928), in
+  v0.8.0). The block is shared by every such policy, so our readers attribute a refusal by the
+  raising contract's ID before reading its code (§15, divergence 1, which records the move from
+  1–11).
 - **Getters.** `is_installed` and, where a cap exists, `remaining_calls`, in an inherent
   `#[contractimpl]`.
 - **Contract meta.** `soroban_sdk::contractmeta!` entries `ozpb_generator`, `ozpb_template_family`
@@ -128,7 +131,7 @@ exists for each.
 | --- | --- | --- |
 | PolicySpec and constraint vocabulary, with the signer-predicate and tuple model | `crates/policy-spec`: constraints `EqAddress`, `EqScval`, `EqI128`, `LeI128`, `GeI128`, `RangeI128` (both bounds, inclusive; declared from development registry version 7), `AnyValue`; predicates `AnyOf`, `AllOf`, `Threshold`, `AnyOfCurrentRuleSigners`; `CallCountPerInstallation`; a validation typestate; reference semantics in `crates/evaluator`; [CANONICAL-HASHING.md](CANONICAL-HASHING.md); the tuple model's cross products refused through a compiled policy (`two_payment_generated_suite.rs`) | In use since Tranche 1; exact synthesis ([G3](MAINNET-GATES.md#g3-exact-synthesis)) and tuple correlation ([G4](MAINNET-GATES.md#g4-tuple-correlation)) are closed in the gate map; policy-spec and the evaluator are mutation-gated |
 | Capability-registry entries for your prebuilt contracts and verifier hashes | Entries in `registry::dev` for your 0.7.2 spending-limit policy and both verifiers and your 0.7.3 account, each keyed by exact hash with a source-review reference, and the revoked 0.7.2 account entry; the account's method inventory in `crates/registry/src/account_methods.rs`; `scripts/verify-pinned-upstream.sh`; governance tooling, `ozpb registry` ([REGISTRY-GOVERNANCE.md](REGISTRY-GOVERNANCE.md)) | Development registry, signed with a public development key that every network but testnet refuses; the entries describe our builds of your source, not artifacts you publish. The mainnet log (`registry/mainnet/`) is an unsigned draft until its key ceremony |
-| Template snippet library | `crates/codegen` (`emit_lib`, `render.rs`), one template family, `policy-templates/scope@1`; mutation-gated | Covers signer predicate with strict set, target, function and tuple checks, exact and bounded `i128`, address and exact `ScVal`, call count and expiry. Embedding addresses as encoded bytes is deferred to template-pack v2 ([SCOPE.md item 4](SCOPE.md#implementation-boundaries)) |
+| Template snippet library | `crates/codegen` (`emit_lib`, `render.rs`), one template family emitted, `policy-templates/scope@2` (scope@1, which numbered its errors 1–11, is superseded and no longer emitted); mutation-gated | Covers signer predicate with strict set, target, function and tuple checks, exact and bounded `i128`, address and exact `ScVal`, call count and expiry. Embedding addresses as encoded bytes is deferred to a later template family, `policy-templates/scope@3` ([SCOPE.md item 4](SCOPE.md#implementation-boundaries)) |
 | Generated-code final form | `contracts/golden-transfer-policy`, `contracts/soroswap-swap-policy`, `contracts/range-transfer-policy`, `contracts/two-payment-policy`; [ECOSYSTEM-CONFORMANCE.md](ECOSYSTEM-CONFORMANCE.md) §15; provenance in contract meta and in BuildManifest v2 (§2; [architecture §6.3](architecture.md#63-reproducibility-and-artifact-provenance)) | Self-assessed against your checklist. All four pass `cargo clippy -D warnings` in CI. Provenance is self-asserted; `ozpb verify` reproduces the artifact |
 | Adapter design | [TARGET-ADAPTERS.md](TARGET-ADAPTERS.md), `crates/synthesizer/src/adapters.rs`, `crates/domain/src/target_adapters.rs` | One adapter, `soroswap-router@2`; its router binding is a development-registry assertion whose Wasm was not reproduced from source; no Blend adapter |
 
@@ -145,6 +148,12 @@ exists for each.
   projection. No release carries it yet; v0.8.0 is the latest. Generated policies keep
   `context_hash`: a generated policy cannot name a type its pinned `stellar-accounts` lacks. Moving to it would change every generated Wasm
   and the asserted event size.
+- **Error-code ranges.** We asked in
+  [OpenZeppelin/stellar-contracts#850](https://github.com/OpenZeppelin/stellar-contracts/issues/850)
+  where a third-party policy's codes belong; your
+  [#928](https://github.com/OpenZeppelin/stellar-contracts/pull/928), merged on 7 October 2026 and
+  in v0.8.0, answers it in `Architecture.md`: 3900–3999 for smart-account policies built outside
+  your repository. Generated policies now number their errors 3900–3910 (above).
 - **Your checklist's `cargo build --target wasm32v1-none --release`** cannot succeed inside your
   own workspace, whose root enables soroban-sdk's `experimental_spec_shaking_v2`; `stellar
   contract build` sets what that feature's build script requires (§15, "Three upstream defects").
@@ -153,7 +162,7 @@ exists for each.
 
 No change to generated code is planned for this milestone beyond the upstream items above.
 Encoded-literal rendering, which would embed addresses as encoded bytes and change every
-generated source and Wasm hash, stays deferred to template-pack v2
+generated source and Wasm hash, stays deferred to a later template family, `policy-templates/scope@3`
 ([SCOPE.md item 4](SCOPE.md#implementation-boundaries)). The audited revision is the freeze commit
 [AUDIT-SCOPE.md](AUDIT-SCOPE.md) names; this review and the external audit both start on it. A
 change to generated code this review asks for before its sign-off goes to the auditor too, and
@@ -171,7 +180,9 @@ accepted tuples of one function checked under that function's guard once,
 `fn_0_ok && (check_call_0(..) || check_call_1(..))`, where the emitter used to repeat the guard
 per tuple, which `clippy::nonminimal_bool` refuses. The verdicts are the same; the source and Wasm
 of such a rule changed, and of the committed crates only the two-payment fixture has one
-([G4](MAINNET-GATES.md#g4-tuple-correlation)).
+([G4](MAINNET-GATES.md#g4-tuple-correlation)). Last, template family `policy-templates/scope@2`,
+which moved the error codes from 1–11 to 3900–3910 (above) and so changed every generated source
+and Wasm hash again.
 
 Recognizing your 0.8.0 account may follow; it needs the versioned signing, registry, storage and
 wallet support described in [SOROBAN-DEPENDENCIES.md](SOROBAN-DEPENDENCIES.md).

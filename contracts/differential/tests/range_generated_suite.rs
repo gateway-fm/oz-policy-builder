@@ -213,7 +213,7 @@ fn range_cases_agree(policy: Policy) {
                 } else {
                     assert_eq!(
                         actual,
-                        Err(soroban_sdk::Error::from_contract_error(6)),
+                        Err(soroban_sdk::Error::from_contract_error(3905)),
                         "{} must fail with NoTupleMatched",
                         case.label
                     );

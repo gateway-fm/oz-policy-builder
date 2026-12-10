@@ -14,7 +14,7 @@ const passing = () => [ { layer: 'reference', status: 'passed' },
   { layer: 'account_wasm', status: 'passed', evidence: { caseResults: [
     { class: 'original', expectedPermit: true, permitted: true, agree: true },
     ...Array.from({ length: 5 }, () => ({ class: 'arg_equality', expectedPermit: false, permitted: false, agree: true,
-      refusedBy: 'policy', refusalCode: 6, stateUnchanged: true })),
+      refusedBy: 'policy', refusalCode: 3905, stateUnchanged: true })),
   ] } }, { layer: 'captured_target', status: 'unavailable' }, { layer: 'live_enforcement', status: 'unavailable' } ];
 test('original plus five denials in one executed layer meets the offline bar while live remains unavailable', () => {
   const result = dryRunAcceptance(passing());
@@ -25,7 +25,8 @@ for (const [name, change] of [
   ['missing original', (l) => { l[1].evidence.caseResults.shift(); }],
   ['a permitted mutation in place of the original', (l) => { l[1].evidence.caseResults[0].class = 'arg_equality'; }],
   ['four denials', (l) => { l[1].evidence.caseResults.pop(); }],
-  ['wrong refusal code', (l) => { l[1].evidence.caseResults[1].refusalCode = 7; }],
+  ['wrong refusal code', (l) => { l[1].evidence.caseResults[1].refusalCode = 3906; }],
+  ['the earlier family\'s NoTupleMatched', (l) => { l[1].evidence.caseResults[1].refusalCode = 6; }],
   ['wrong refusal enforcer', (l) => { l[1].evidence.caseResults[1].refusedBy = 'account'; }],
   ['changed denied state', (l) => { l[1].evidence.caseResults[1].stateUnchanged = false; }],
   ['failed account', (l) => { l[1].status = 'failed'; }],

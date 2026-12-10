@@ -16,7 +16,7 @@ use crate::{
     canonical_hex, make_sign_request, offline_network, prepare, verify_signature_response,
     xdr_limits, DelegateSigner, NativeJob, OfflineBinding, PreparedExecution, RuntimeResult,
 };
-use ozpb_domain::{domains, TargetCapture};
+use ozpb_domain::{domains, policy_errors, TargetCapture};
 use ozpb_harness::{Case, MutationClass};
 use ozpb_policy_spec::{Constraint, SignerSpec, StateSpec};
 use serde::{Deserialize, Serialize};
@@ -600,13 +600,13 @@ pub fn prepare_captured(job: CapturedTargetJob) -> RuntimeResult<PreparedCapture
             case_id: "target:argument-denial:0".into(),
             case: argument,
             call_xdr: encode(&transfer_call(&call, denied_amount)?)?,
-            expected_policy_code: Some(6),
+            expected_policy_code: Some(policy_errors::NO_TUPLE_MATCHED),
         },
         PlannedCase {
             case_id: "target:empty-signers:0".into(),
             case: unsigned,
             call_xdr: encode(&call)?,
-            expected_policy_code: Some(1),
+            expected_policy_code: Some(policy_errors::ZERO_SIGNERS),
         },
     ];
 

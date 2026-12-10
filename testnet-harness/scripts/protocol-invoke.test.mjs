@@ -51,7 +51,7 @@ function fixture(kind = 'soroswap_swap') {
       simulated.push(op);
       if (controls.permit) return { result: 'permit', ledger: 101 };
       if (controls.error !== undefined) return { result: 'deny', ledger: 101, error: controls.error };
-      const { policy: raiser = policy, code = 6 } = controls.deny ?? {};
+      const { policy: raiser = policy, code = 3905 } = controls.deny ?? {};
       return { result: 'deny', ledger: 101, error: `topics:[error, Error(Auth, InvalidAction)], data:["failed account authentication with error", ${account}, Error(Contract, #${code})]\ncontract:${raiser}, topics:[error, Error(Contract, #${code})], data:["failing with contract error", ${code}]` };
     },
     submit: async (_payer, op, options) => {
@@ -67,7 +67,7 @@ function fixture(kind = 'soroswap_swap') {
   const execute = ({ deny, ...options } = {}) => {
     if (deny) controls.deny = deny;
     return invokeProtocol({ run, name: options.name ?? 'control', mode: 'simulate',
-      signer: 'delegate', expected: { enforcer: policy, code: 6 }, control: 'baseline', ...options,
+      signer: 'delegate', expected: { enforcer: policy, code: 3905 }, control: 'baseline', ...options,
       save: () => saved.push(structuredClone(run)) }, deps);
   };
   return { run, sends, saved, signatures, controls, simulated, recordings, execute };
@@ -112,8 +112,8 @@ for (const [control, route] of [['path_reordered', [OUTPUT, NATIVE]], ['path_ext
 }
 test('another router function is signed for the router rule alone and refused by name (#5)', async () => {
   const f = fixture();
-  const result = await f.execute({ name: 'router_function', control: 'router_function', expected: { enforcer: C(4), code: 5 },
-    deny: { code: 5 } });
+  const result = await f.execute({ name: 'router_function', control: 'router_function', expected: { enforcer: C(4), code: 3904 },
+    deny: { code: 3904 } });
   assert.equal(result.status, 'verified_denial');
   assert.equal(simulatedCall(f).functionName.toString(), 'swap_tokens_for_exact_tokens');
   assert.deepEqual(scValToNative(simulatedCall(f).args[3]), f.run.account, 'the account still pays and receives');
@@ -135,7 +135,7 @@ for (const mode of ['the account was asked', 'permitted', 'another address refus
   test(`a foreign-recipient observation is not verified when ${mode}`, async () => {
     const f = fixture();
     if (mode === 'permitted') f.controls.permit = true;
-    if (mode === 'the account was asked') f.controls.error = `${RECIPIENT_REFUSAL}\ntopics:[error, Error(Auth, InvalidAction)], data:["failed account authentication with error", ${f.run.account}, Error(Contract, #6)]`;
+    if (mode === 'the account was asked') f.controls.error = `${RECIPIENT_REFUSAL}\ntopics:[error, Error(Auth, InvalidAction)], data:["failed account authentication with error", ${f.run.account}, Error(Contract, #3905)]`;
     if (mode === 'another address refused') f.controls.error = RECIPIENT_REFUSAL.replace(SOROSWAP_FOREIGN_RECIPIENT, f.run.payer);
     if (mode === 'error and subject in different events') f.controls.error = `topics:[error, Error(Auth, InvalidAction)], data:"other"\n`
       + `topics:[error, Error(Context, InvalidAction)], data:["Unauthorized function call for address", ${SOROSWAP_FOREIGN_RECIPIENT}]`;
@@ -166,10 +166,10 @@ test('the floor and transfer-cap controls step just past the operator\'s decisio
   assert.equal(scValToNative(simulatedCall(f).args[1]), 149_999n);
   const g = fixture();
   g.run.walkthrough.operator_decisions.transfer_cap.max = '2000000';
-  await g.execute({ name: 'token_cap', control: 'direct_token_cap', expected: { enforcer: C(5), code: 6 }, deny: { policy: C(5), code: 6 } });
+  await g.execute({ name: 'token_cap', control: 'direct_token_cap', expected: { enforcer: C(5), code: 3905 }, deny: { policy: C(5), code: 3905 } });
   assert.equal(scValToNative(simulatedCall(g).args[2]), 2_000_001n);
 });
-for (const [control, expected] of [['any_deadline', { enforcer: C(4), code: 6 }], ['foreign_recipient', { permit: true }],
+for (const [control, expected] of [['any_deadline', { enforcer: C(4), code: 3905 }], ['foreign_recipient', { permit: true }],
   ['input_cap', { recipient_refusal: true }]]) {
   test(`an expectation of the wrong kind is refused before anything is signed: ${control}`, async () => {
     const f = fixture();
@@ -241,8 +241,8 @@ test('delegate rule IDs follow the root-first context order of the full tree', a
 });
 test('a direct transfer above the cap is simulated under the transfer rule alone', async () => {
   const f = fixture();
-  const result = await f.execute({ control: 'direct_token_cap', expected: { enforcer: C(5), code: 6 },
-    deny: { policy: C(5), code: 6 } });
+  const result = await f.execute({ control: 'direct_token_cap', expected: { enforcer: C(5), code: 3905 },
+    deny: { policy: C(5), code: 3905 } });
   assert.equal(result.status, 'verified_denial');
   assert.deepEqual(result.rule_ids, [9]);
   assert.equal(f.sends.length, 0);
@@ -251,12 +251,12 @@ test('a direct transfer above the cap is simulated under the transfer rule alone
   assert.equal(scValToNative(call.args[2]), 1_000_001n, 'one unit above the decided transfer cap');
 });
 
-const ROUTER_ERROR = (account) => `contract:${PROTOCOL_TARGETS.router}, topics:[error, Error(Contract, #6)], data:["failing with contract error", 6]`;
+const ROUTER_ERROR = (account) => `contract:${PROTOCOL_TARGETS.router}, topics:[error, Error(Contract, #3905)], data:["failing with contract error", 3905]`;
 for (const mode of ['raised by another contract', 'different code', 'protocol error without account failure', 'no error text']) {
   test(`a denial is verified only when the expected policy refused the account: ${mode}`, async () => {
     const f = fixture();
-    if (mode === 'raised by another contract') f.controls.deny = { policy: C(7), code: 6 };
-    if (mode === 'different code') f.controls.deny = { code: 7 };
+    if (mode === 'raised by another contract') f.controls.deny = { policy: C(7), code: 3905 };
+    if (mode === 'different code') f.controls.deny = { code: 3906 };
     if (mode === 'protocol error without account failure') f.controls.error = ROUTER_ERROR(f.run.account);
     if (mode === 'no error text') f.controls.error = '';
     await assert.rejects(f.execute(), /unexpected simulation result/);
@@ -312,8 +312,8 @@ test('every W3 control the runner sends passes the invoke guard and verifies as 
   // protocol-controls.test.mjs mocks invoke; this drives the same option objects through the real guard.
   const account = C(3), root = C(4), transfer = C(5);
   const calls = [...negatives('soroswap_swap', account, root, transfer),
-    ['count_cap', { expected: { enforcer: root, code: 7 } }],
-    ['token_count_cap', { control: 'direct_token', expected: { enforcer: transfer, code: 7 } }]];
+    ['count_cap', { expected: { enforcer: root, code: 3906 } }],
+    ['token_count_cap', { control: 'direct_token', expected: { enforcer: transfer, code: 3906 } }]];
   for (const [name, options] of calls) {
     const f = fixture();
     const { expected } = options;

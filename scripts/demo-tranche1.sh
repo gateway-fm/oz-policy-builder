@@ -243,7 +243,7 @@ synthesize() {   # $1 = account record; prints the synthesis JSON on stdout
         --signed-registry docs/examples/registry.signed.json \
         --registry-roots docs/examples/registry-roots.json --registry-min-version 6 \
         --decisions "$WORK/04-decisions.json" \
-        --template-family policy-templates/scope@1 \
+        --template-family policy-templates/scope@2 \
         --spending-limit-capability "$PINNED_SPENDING_LIMIT"
 }
 curl --fail --silent --show-error --max-time 30 \

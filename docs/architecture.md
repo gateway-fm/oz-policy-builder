@@ -360,7 +360,7 @@ are referenced **by template family**, never by a wasm hash that doesn't exist y
         "capability": "sha256:…",        // reviewed-wasm-hash key into the policy registry
         "params": { "limit": "50_0000000", "period_ledgers": 120960 } },
       { "kind": "gen:scope+count",
-        "template_family": "policy-templates/scope@1",     // audited template-pack identity
+        "template_family": "policy-templates/scope@2",     // template-family identity
         "capability_schema": "sha256:…" }                  // its declared capability algebra
     ],
     "state": [                           // executable invariants, not intent labels (§4.4)
@@ -640,8 +640,8 @@ impl GeneratedPolicy {
   `RuleSpec`, so no raw recorded string is in scope to interpolate, and the conversion matches
   `Constraint` exhaustively so a new variant is a compile error rather than an unvalidated
   value. Embedding addresses as encoded byte arrays instead of validated string literals is a
-  further structural hardening, deferred to template-pack v2 because it changes every emitted
-  artifact's hash. Nesting depth, collection lengths, source size, wasm size, and storage
+  further structural hardening, deferred to a later template family (`policy-templates/scope@3`)
+  because it changes every emitted artifact's hash. Nesting depth, collection lengths, source size, wasm size, and storage
   footprint are capped.
 - Rendering is deterministic **without** a template engine or a formatter in the pipeline, and
   both absences are deliberate. The emitter assembles source directly, in stable order, so
@@ -1321,8 +1321,11 @@ its claimed files, Wasm and manifest. No shared or durable artifact service is s
 
 **Contract specifics.** Templates are ordinary `#![no_std]` contract crates pinned
 to the workspace `soroban-sdk` + `stellar-accounts` versions; storage keys are
-`#[contracttype]` enums; error codes are `#[contracterror]` with globally unique numbers
-registered per template pack; harness layer 2 runs `soroban-sdk` testutils envs with
+`#[contracttype]` enums; error codes are `#[contracterror]`, one table per template family
+(`ozpb_domain::policy_errors`): 3900–3910 for `policy-templates/scope@2`, in the block
+OpenZeppelin's stellar-contracts leaves to third-party smart-account policies. That block is
+shared, so a refusal is attributed by the raising contract's ID before its code is read. Harness
+layer 2 runs `soroban-sdk` testutils envs with
 committed state and ledger advancement. Generated code passes the same rustfmt/clippy gates
 as handwritten code — reviewability is a build check, not a style preference.
 

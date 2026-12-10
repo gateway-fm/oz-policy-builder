@@ -9,22 +9,23 @@ import { checkBundleArtifacts } from './permission-bundle.mjs';
 import { soroswapDecisions } from './protocol-calls.mjs';
 import { invokeProtocol } from './protocol-invoke.mjs';
 import * as rpc from './rpc.mjs';
+import { POLICY_ERRORS as E } from '../../wallet/shared/policy-errors.mjs';
 const requireThat = (ok, text) => { if (!ok) throw new Error(text); };
 const positiveLedger = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffff_ffff;
 
 // Rule 0 is the root invocation's rule (protocolInputs refuses any other order), so the
 // root's generated policy is the first enforcer reached for tuple, signer and count denials.
 export function negatives(kind, account, root, transfer) {
-  const tuple = { enforcer: root, code: 6 };
+  const tuple = { enforcer: root, code: E.NoTupleMatched };
   const signers = [
     ['wrong_signer', { signer: 'payer', expected: { enforcer: account, code: 3016 } }],
-    ['zero_signers', { signer: 'none', expected: { enforcer: root, code: 1 } }],
+    ['zero_signers', { signer: 'none', expected: { enforcer: root, code: E.ZeroSigners } }],
   ];
   if (kind === 'blend_claim') {
     return [['reserve_ids', { control: 'reserve_ids', expected: tuple }],
       ['claim_recipient', { control: 'claim_recipient', expected: tuple }],
       // The generated policy checks the function name before any argument: FunctionNotAllowed.
-      ['pool_function', { control: 'pool_function', expected: { enforcer: root, code: 5 } }], ...signers];
+      ['pool_function', { control: 'pool_function', expected: { enforcer: root, code: E.FunctionNotAllowed } }], ...signers];
   }
   return [['input_cap', { control: 'input_cap', expected: tuple }],
     ['output_floor', { control: 'output_floor', expected: tuple }],
@@ -36,14 +37,14 @@ export function negatives(kind, account, root, transfer) {
     // account or any of its policies is asked.
     ['foreign_recipient', { control: 'foreign_recipient', expected: { recipient_refusal: true } }],
     // The generated policy checks the function name before any argument: FunctionNotAllowed.
-    ['router_function', { control: 'router_function', expected: { enforcer: root, code: 5 } }],
+    ['router_function', { control: 'router_function', expected: { enforcer: root, code: E.FunctionNotAllowed } }],
     // The approved deadline is exact: later timestamps must fail at the policy.
     ['deadline_plus_one', { control: 'deadline_plus_one', expected: tuple }],
     ['maximum_deadline', { control: 'maximum_deadline', expected: tuple }], ...signers,
     // The child token rule is independently usable; this observes that disclosed authority, and
     // that the transfer rule's own policy still bounds a direct transfer.
     ['independent_token', { control: 'direct_token', expected: { permit: true } }],
-    ['token_cap', { control: 'direct_token_cap', expected: { enforcer: transfer, code: 6 } }]];
+    ['token_cap', { control: 'direct_token_cap', expected: { enforcer: transfer, code: E.NoTupleMatched } }]];
 }
 
 const defaults = {
@@ -119,10 +120,10 @@ export async function runProtocolControls(input, overrides = {}) {
     for (const [name, options] of negatives(plan.kind, run.account, root, transfer)) await call(name, options, 'valid');
     if (accrualTarget !== null) await waitUntil('accrual_wait', accrualTarget);
     await call(plan.kind === 'blend_claim' ? 'delegate_claim' : 'delegate_swap', { mode: 'execute' }, 'valid');
-    await call('count_cap', { expected: { enforcer: root, code: 7 } }, 'valid');
+    await call('count_cap', { expected: { enforcer: root, code: E.CallCountExceeded } }, 'valid');
     // The swap's child context spent the transfer rule's one call too.
     if (plan.kind === 'soroswap_swap') {
-      await call('token_count_cap', { control: 'direct_token', expected: { enforcer: transfer, code: 7 } }, 'valid');
+      await call('token_count_cap', { control: 'direct_token', expected: { enforcer: transfer, code: E.CallCountExceeded } }, 'valid');
     }
     // The account rejects an expired rule before any policy runs, so the spent count cannot mask it.
     await waitUntil('expiry_wait', run.valid_until_ledger + 1);

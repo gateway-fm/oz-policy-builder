@@ -20,7 +20,7 @@
 //   - a permit's ledger changes are exactly the transfer's two balances, the account's bookkeeping
 //     for the new rule, the candidate's installation marker, its counter used once, and every
 //     entry's nonce;
-//   - a denial is the candidate policy's own `NoTupleMatched` (6) inside the asset's failed
+//   - a denial is the candidate policy's own `NoTupleMatched` inside the asset's failed
 //     authentication of the account, in the structured events and, where the RPC prints the event
 //     log into the error (stellar-rpc 30.0.0 and earlier; 30.0.1 returns the host error alone), in
 //     that log too. A helper refusal (7001–7009) or an account error is a failed case;
@@ -40,11 +40,12 @@ import { freezeCopy } from './approval.mjs';
 import { networkById } from './networks.mjs';
 import { decodeEnvelope, installCall, signerScVal } from './assembly.mjs';
 import { directAddressCredentials } from './auth-credentials.mjs';
+import { POLICY_ERRORS } from './policy-errors.mjs';
 
 /** `HelperError` in contracts/atomic-live-helper/src/lib.rs. */
 export const HELPER_ERROR_CODES = Object.freeze([7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008, 7009]);
 /** The generated policy's `NoTupleMatched`: the call is outside every allowed tuple. */
-export const POLICY_NO_TUPLE_MATCHED = 6;
+export const POLICY_NO_TUPLE_MATCHED = POLICY_ERRORS.NoTupleMatched;
 /** stellar-accounts 0.7.3 `MAX_NAME_SIZE`: the longest rule name `add_context_rule` accepts. */
 const MAX_RULE_NAME_BYTES = 20;
 /** The helper derives the native asset of the executing network itself; so does this module, from the case's network. */
@@ -714,13 +715,13 @@ export function validateLiveCase(input) {
 //
 // After the automation delegate used an installed grant once for real, the same transfer is signed
 // again (fresh nonces) and simulated in enforce mode, never submitted. Its refusal counts only as
-// the generated policy's own `CallCountExceeded` (7), raised inside the account's authentication of
+// the generated policy's own `CallCountExceeded`, raised inside the account's authentication of
 // this envelope's transfer entry, under the same attribution rules as a live denial above: the
 // structured events show it (and a printed log, where the RPC prints one, agrees), every event comes from a failed call, the call is
 // exactly the asset's `transfer` and the account's one recorded check is this entry's.
 
 /** The generated policy's `CallCountExceeded`: this installation has used every call it was granted. */
-export const CALL_COUNT_EXCEEDED = 7;
+export const CALL_COUNT_EXCEEDED = POLICY_ERRORS.CallCountExceeded;
 
 function useCase(intent) {
   const c = intent;

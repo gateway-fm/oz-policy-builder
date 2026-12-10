@@ -11,6 +11,7 @@ import { parseJsonExact } from './raw-json.mjs';
 import { PROTOCOL_TARGETS } from './protocol-calls.mjs';
 import { adapterDisclosure, protocolInputs, validateProtocolSynthesis } from './protocol-synthesis.mjs';
 import { writeJson } from './rpc.mjs';
+import { POLICY_TEMPLATE_FAMILY } from '../../wallet/shared/policy-errors.mjs';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const NETWORK = 'Test SDF Network ; September 2015';
 const BLND = 'CB22KRA3YZVCNCQI64JQ5WE7UY2VAV7WFLK6A2JN3HEX56T2EDAFO7QF';
@@ -70,7 +71,7 @@ export function runProtocolFlow(runDirectory, env = process.env) {
   save(join(dir, 'decisions.json'), inputs.decisions);
   const synthesis = cli('synthesize', ['--bundle', join(dir, 'recording.json'), '--selected-authorizer', run.account,
     '--account', join(dir, 'account.json'), '--signed-registry', snapshot, '--registry-roots', roots,
-    '--registry-min-version', minimum, '--decisions', join(dir, 'decisions.json'), '--template-family', 'policy-templates/scope@1'], 'synthesis.json');
+    '--registry-min-version', minimum, '--decisions', join(dir, 'decisions.json'), '--template-family', POLICY_TEMPLATE_FAMILY], 'synthesis.json');
   const spec = validateProtocolSynthesis(synthesis, run, inputs, env.OZPB_REGISTRY_SNAPSHOT_ROOT);
   // The adapter the router rule relies on, and what it leaves open. Whoever holds a root key can
   // sign the binding, so a registry the public development key can sign is labeled a development

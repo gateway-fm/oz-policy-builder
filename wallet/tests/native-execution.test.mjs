@@ -72,7 +72,7 @@ test('a passing native report is accepted only when every case, control and coun
   assert.equal(layer.evidence.cases, 6);
   assert.equal(layer.evidence.caseResults.length, 6);
   assert.deepEqual(layer.evidence.caseResults[1], { caseId: 'case:1', label: 'different function', class: 'different_function',
-    expectedPermit: false, permitted: false, agree: true, refusedBy: 'policy', refusalCode: 5, stateUnchanged: true });
+    expectedPermit: false, permitted: false, agree: true, refusedBy: 'policy', refusalCode: 3904, stateUnchanged: true });
   assert.equal(layer.evidence.complete, false);
   assert.equal(layer.evidence.executionNetworkId, f.prepared.execution_network_id);
   assert.match(layer.detail, /synthetic/);

@@ -658,7 +658,7 @@
         "rule_index": 1
       }
     ],
-    "spec_hash": "f31880a1f2963728054f925df0c2dc5500d421f7cad76d1ba328444cda698cd4",
+    "spec_hash": "b64f67eacb2193213ec436a5bc7d8b994715f3fa8c81583da45d5e43bf43a815",
     "total": 65,
     "unmodeled_policies": []
   },
@@ -672,7 +672,7 @@
     "DifferentFunction: 2",
     "NumericBoundary: 12",
     "TypeConfusion: 6",
-    "ArgEquality: 2",
+    "ArgEquality: 4",
     "DifferentAddressArg: 3",
     "ArgArity: 4",
     "ZeroSigners: 2",

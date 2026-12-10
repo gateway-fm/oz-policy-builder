@@ -1,5 +1,5 @@
 // Live-case fixtures built from the public record of the 21 October 2026 testnet probe of the atomic
-// live helper: its addresses, amounts, rule, ledgers and denial code. The probe kept no signed entries
+// live helper: its addresses, amounts, rule, ledgers and denial. The probe kept no signed entries
 // and no raw simulation, so the authorization entries, ledger changes and error text below are
 // constructed in the shapes the helper, the pinned account and the RPC produce. Everything is
 // encoded here by hand, independently of the module under test.
@@ -10,6 +10,7 @@ import { Account, Address, Keypair, Networks, Operation, SorobanDataBuilder, Str
 const evidence = JSON.parse(readFileSync(new URL('../../docs/evidence/atomic-live-helper-testnet-2026-10-21.json', import.meta.url), 'utf8'));
 const permitCase = evidence.cases.find((c) => c.case === 'target:original:0');
 const denialCase = evidence.cases.find((c) => c.case === 'target:argument-denial:0');
+if (denialCase.code !== 6) throw new Error('the 21 October record names scope@1\'s NoTupleMatched, 6');
 
 export const PROBE = Object.freeze({
   networkId: evidence.network_id,
@@ -29,7 +30,11 @@ export const PROBE = Object.freeze({
   simulationLedger: permitCase.simulation_ledger,
   permitAmount: BigInt(permitCase.amount),
   denialAmount: BigInt(denialCase.amount),
-  denialCode: denialCase.code,
+  // The probe's candidate was built from template family policy-templates/scope@1, and refused with
+  // that family's NoTupleMatched, 6 (`denialCase.code`). The validators read only the current family's
+  // codes, so these fixtures carry the current NoTupleMatched in its place; every test that reads it
+  // also asserts the reason the validator gives.
+  denialCode: 3905,
   accountBalance: BigInt(evidence.post_expiry_readback.account_balance_before_cases.amount),
 });
 

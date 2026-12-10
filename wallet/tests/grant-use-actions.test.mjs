@@ -106,17 +106,17 @@ test('the same payment again is simulated only, and recorded as the policy\'s ca
   assert.notEqual(again.auth[0].credentials.addressV2.nonce, first.auth[0].credentials.addressV2.nonce, 'under fresh signatures');
   assert.equal(result.repeat.outcome, 'deny');
   assert.equal(result.repeat.reason, 'call_count_exceeded');
-  assert.equal(result.repeat.code, 7);
+  assert.equal(result.repeat.code, 3906);
   assert.equal(result.repeat.submitted, false);
   assert.equal(result.repeat.usedBy, used.use.transactionHash);
-  assert.deepEqual(f.repeats.map((r) => [r.outcome, r.code]), [['deny', 7]], 'journaled for the on-screen feed');
+  assert.deepEqual(f.repeats.map((r) => [r.outcome, r.code]), [['deny', 3906]], 'journaled for the on-screen feed');
   assert.equal((await f.actions.status({})).installations[0].repeat.outcome, 'deny');
 });
 
 test('a second try the policy permits, or refuses otherwise, is reported as it is, never as the cap', async () => {
   for (const [label, respond, reason] of [
     ['permitted', (intent, auth) => usePermit(intent, auth, { latestLedger: intent.signature_expiration_ledger - 5 }), 'permitted'],
-    ['NoTupleMatched', (intent, auth) => useDenial(intent, auth, { code: 6, latestLedger: intent.signature_expiration_ledger - 5 }), 'policy_code'],
+    ['NoTupleMatched', (intent, auth) => useDenial(intent, auth, { code: 3905, latestLedger: intent.signature_expiration_ledger - 5 }), 'policy_code'],
   ]) {
     const f = await usable();
     await f.actions['use-grant'](f.input);

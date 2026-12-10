@@ -311,14 +311,15 @@ pub struct SynthesizeInput {
     /// a spending limit appeared in the decisions.
     #[serde(default)]
     pub spending_limit_capability: Option<String>,
-    /// Audited template pack to render from. Defaults to [`DEFAULT_TEMPLATE_FAMILY`], the only
-    /// family this milestone registers.
+    /// Template family to render from. Defaults to [`DEFAULT_TEMPLATE_FAMILY`], the only family
+    /// the generator emits; a request naming any other family is refused.
     #[serde(default = "default_template_family")]
     pub template_family: String,
 }
 
-/// The one template family registered in this milestone.
-pub const DEFAULT_TEMPLATE_FAMILY: &str = "policy-templates/scope@1";
+/// The template family the generator emits, `policy-templates/scope@2`: its policies refuse with
+/// codes 3900–3910. The toolkit holds it equal to `ozpb_codegen::EMITTED_FAMILY`.
+pub const DEFAULT_TEMPLATE_FAMILY: &str = "policy-templates/scope@2";
 
 /// Accepted in place of a hex hash in [`SynthesizeInput::spending_limit_capability`] to select
 /// the pinned reviewed spending-limit policy.

@@ -297,7 +297,7 @@ fn a_production_shaped_testnet_registry_runs_end_to_end() {
     // itself names what is pending and warns that no signature over it is accepted.
     let (printed, handed_in) =
         custodians.hand_in_device_signature(&pending_path, "custodian-c", &pending_c);
-    let template = "template/policy-templates/scope@1";
+    let template = "template/policy-templates/scope@2";
     assert_eq!(
         printed.summary["pending_review"],
         serde_json::json!([template])
@@ -599,7 +599,7 @@ fn a_production_shaped_testnet_registry_runs_end_to_end() {
             "--spending-limit-capability".as_ref(),
             "pinned".as_ref(),
             "--template-family".as_ref(),
-            "policy-templates/scope@1".as_ref(),
+            "policy-templates/scope@2".as_ref(),
         ])
     };
     let synthesize = |signed: &Path| synthesize_under(signed, &roots, "2");
@@ -722,7 +722,7 @@ fn a_production_shaped_testnet_registry_runs_end_to_end() {
 
     // 9. Revoking the template family reaches every generated policy built from it: a consumer
     //    watching the family hears of it (exit 6), and synthesis refuses the family.
-    let family = "policy-templates/scope@1";
+    let family = "policy-templates/scope@2";
     let changes_v4 = work.path().join("changes-v4.json");
     write_json(
         &changes_v4,
@@ -808,7 +808,7 @@ fn the_committed_mainnet_log_awaits_its_key_ceremony() {
     assert_eq!(printed["version"], "1");
     assert_eq!(
         printed["pending_review"],
-        serde_json::json!(["template/policy-templates/scope@1"])
+        serde_json::json!(["template/policy-templates/scope@2"])
     );
     assert_eq!(
         printed["network_id"],

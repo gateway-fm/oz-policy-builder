@@ -306,6 +306,18 @@ pub fn synthesize_policy(
         account.observed_code_hash.to_hex()
     );
 
+    // Before resolving the template: a registered family the generator no longer emits would
+    // resolve, and yield a spec no build can reproduce.
+    if input.template_family != ozpb_codegen::EMITTED_FAMILY {
+        return Err(ToolError::new(
+            EC::ECodegen,
+            format!(
+                "this toolkit generates only {}, not {}",
+                ozpb_codegen::EMITTED_FAMILY,
+                input.template_family
+            ),
+        ));
+    }
     let template = registry
         .resolve_template(&input.template_family)
         .map_err(map_registry_err)?;
@@ -1100,7 +1112,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
         let syn = synthesize_policy(&syn_input, &registry_trust()).unwrap();
         assert!(!syn.spec_hash.is_empty());
@@ -1181,7 +1193,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
         let err = synthesize_policy(&input, &registry_trust()).unwrap_err();
         assert_eq!(err.code, EC::ENeedsDecision);
@@ -1211,7 +1223,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
         let err = synthesize_policy(&input, &registry_trust()).unwrap_err();
         assert_eq!(err.code, EC::ENeedsDecision);
@@ -1245,7 +1257,7 @@ mod tests {
             signed_registry_snapshot: Some(signed_registry_json()),
             decisions,
             spending_limit_capability: Some(ozpb_api_types::PINNED_SPENDING_LIMIT.to_string()),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
         let err = synthesize_policy(&input, &registry_trust()).unwrap_err();
         assert_eq!(err.code, EC::ESpecInvalid, "{err}");
@@ -1265,7 +1277,7 @@ mod tests {
         let pinned = ozpb_domain::pinned_upstream::OZ_SPENDING_LIMIT_POLICY_WASM;
         let input_under = |revoked: Option<&str>| {
             let network = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE);
-            let mut snapshot = ozpb_registry::dev::account_advisory_successor(network).unwrap();
+            let mut snapshot = ozpb_registry::dev::scope_v2_template_successor(network).unwrap();
             if let Some(kind) = revoked {
                 snapshot.revocations.insert(
                     format!("{kind}/{}", pinned.to_hex()),
@@ -1285,7 +1297,7 @@ mod tests {
                 signed_registry_snapshot: Some(serde_json::to_value(signed).unwrap()),
                 decisions: serde_json::to_value(fx::golden_decisions()).unwrap(),
                 spending_limit_capability: Some(ozpb_api_types::PINNED_SPENDING_LIMIT.to_string()),
-                template_family: "policy-templates/scope@1".to_string(),
+                template_family: "policy-templates/scope@2".to_string(),
             }
         };
         synthesize_policy(&input_under(None), &registry_trust()).unwrap();
@@ -1318,7 +1330,7 @@ mod tests {
                 signed_registry_snapshot: Some(signed_registry_json()),
                 decisions,
                 spending_limit_capability: Some(ozpb_api_types::PINNED_SPENDING_LIMIT.to_string()),
-                template_family: "policy-templates/scope@1".to_string(),
+                template_family: "policy-templates/scope@2".to_string(),
             }
         };
         let err = synthesize_policy(&input_with(cap.clone()), &registry_trust()).unwrap_err();
@@ -1342,9 +1354,9 @@ mod tests {
     }
 
     /// "Spend up to X" as a range: the decisions name it, the spec carries it, and the template
-    /// family must declare it. Development registry version 7 does; version 6 predates the kind,
-    /// so the same decisions are refused there, naming the kind, rather than synthesized into a
-    /// grant the registry never vouched for.
+    /// family must declare it. The current development registry does; an entry declaring the
+    /// vocabulary versions 1 to 6 signed, which predates the kind, refuses the same decisions,
+    /// naming the kind, rather than synthesizing a grant the registry never vouched for.
     #[test]
     fn a_range_synthesizes_under_a_registry_that_declares_it_and_is_refused_under_one_that_does_not(
     ) {
@@ -1369,18 +1381,26 @@ mod tests {
             ),
             decisions: decisions.clone(),
             spending_limit_capability: Some(ozpb_api_types::PINNED_SPENDING_LIMIT.to_string()),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
 
-        let v7 = registry_dev::range_constraint_successor(testnet).unwrap();
-        let output = synthesize_policy(&input_under(v7), &registry_trust()).unwrap();
+        let current = registry_dev::scope_v2_template_successor(testnet).unwrap();
+        let output = synthesize_policy(&input_under(current.clone()), &registry_trust()).unwrap();
         assert_eq!(
             output.spec["rules"][0]["allowed_calls"][0]["args"][2]["c"],
             serde_json::json!({ "range_i128": { "min": "0", "max": "1000000000" } })
         );
 
-        let v6 = registry_dev::account_advisory_successor(testnet).unwrap();
-        let err = synthesize_policy(&input_under(v6), &registry_trust()).unwrap_err();
+        let mut narrowed = current;
+        narrowed
+            .templates
+            .get_mut(ozpb_api_types::DEFAULT_TEMPLATE_FAMILY)
+            .unwrap()
+            .constraint_kinds = registry_dev::CONSTRAINT_KINDS_V1_TO_V6
+            .iter()
+            .map(|kind| kind.to_string())
+            .collect();
+        let err = synthesize_policy(&input_under(narrowed), &registry_trust()).unwrap_err();
         assert_eq!(err.code, EC::EUnsupportedPattern, "{err}");
         assert!(
             err.details
@@ -1397,7 +1417,7 @@ mod tests {
     #[test]
     fn synthesis_refuses_the_development_root_outside_testnet() {
         let mainnet = ozpb_domain::NetworkId::from_passphrase(ozpb_domain::MAINNET_PASSPHRASE);
-        let snapshot = registry_dev::account_advisory_successor(mainnet).unwrap();
+        let snapshot = registry_dev::scope_v2_template_successor(mainnet).unwrap();
         let signed =
             ozpb_registry::sign_snapshot(&registry_dev::dev_signing_key(), snapshot).unwrap();
         let input = SynthesizeInput {
@@ -1410,7 +1430,7 @@ mod tests {
             signed_registry_snapshot: Some(serde_json::to_value(&signed).unwrap()),
             decisions: serde_json::to_value(fx::golden_decisions()).unwrap(),
             spending_limit_capability: Some(ozpb_api_types::PINNED_SPENDING_LIMIT.to_string()),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
         let error = synthesize_policy(&input, &registry_trust()).unwrap_err();
         assert_eq!(error.code, EC::ERegistryRootPolicy, "{error}");
@@ -1440,7 +1460,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
 
         input.signed_registry_snapshot.as_mut().unwrap()["snapshot"]["version"] =
@@ -1568,7 +1588,7 @@ mod tests {
                         .unwrap()
                         .to_hex(),
                 ),
-                template_family: "policy-templates/scope@1".to_string(),
+                template_family: "policy-templates/scope@2".to_string(),
             };
             let mut account = fx::golden_input().account;
             account.observed_code_hash = ozpb_domain::pinned_upstream::OZ_SMART_ACCOUNT_0_7_2_WASM;
@@ -1637,8 +1657,35 @@ mod tests {
             assert_eq!(spec_hash(&sentinel, &registry_trust()), baseline);
         }
 
+        /// The wire default names the family the generator emits: api-types cannot see
+        /// codegen, so the two literals are held together here.
         #[test]
-        fn the_template_family_defaults_to_the_only_registered_one() {
+        fn the_default_family_is_the_one_the_generator_emits() {
+            assert_eq!(
+                ozpb_api_types::DEFAULT_TEMPLATE_FAMILY,
+                ozpb_codegen::EMITTED_FAMILY
+            );
+        }
+
+        /// A registered family the generator no longer emits is refused before the registry is
+        /// asked, so the refusal names the generator's family rather than resolving one whose
+        /// spec could never be built.
+        #[test]
+        fn synthesis_refuses_a_family_the_generator_does_not_emit() {
+            let mut input = explicit();
+            input.template_family = "policy-templates/scope@1".to_string();
+            let error = synthesize_policy(&input, &registry_trust()).unwrap_err();
+            assert_eq!(error.code, EC::ECodegen, "{error:?}");
+            assert!(
+                error.message.contains("policy-templates/scope@1")
+                    && error.message.contains(ozpb_codegen::EMITTED_FAMILY),
+                "{}",
+                error.message
+            );
+        }
+
+        #[test]
+        fn an_omitted_template_family_is_the_default() {
             let json = serde_json::to_value(explicit()).unwrap();
             let mut object = json.as_object().unwrap().clone();
             object.remove("template_family");
@@ -1797,7 +1844,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
 
         let mut unknown_account = base.clone();
@@ -1812,9 +1859,27 @@ mod tests {
         let err = synthesize_policy(&unknown_policy, &registry_trust()).unwrap_err();
         assert_eq!(err.code, EC::EUnregisteredPolicy);
 
+        // A family the generator does not emit is refused before the registry is asked; the
+        // emitted family must then be registered in the snapshot, as it is not before version 8.
         let mut unknown_template = base.clone();
         unknown_template.template_family = "policy-templates/unknown@1".to_string();
         let err = synthesize_policy(&unknown_template, &registry_trust()).unwrap_err();
+        assert_eq!(err.code, EC::ECodegen);
+        let mut unregistered_template = base.clone();
+        unregistered_template.signed_registry_snapshot = Some(
+            serde_json::to_value(
+                ozpb_registry::sign_snapshot(
+                    &registry_dev::dev_signing_key(),
+                    registry_dev::range_constraint_successor(
+                        ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE),
+                    )
+                    .unwrap(),
+                )
+                .unwrap(),
+            )
+            .unwrap(),
+        );
+        let err = synthesize_policy(&unregistered_template, &registry_trust()).unwrap_err();
         assert_eq!(err.code, EC::EUnregisteredTemplate);
 
         let mut decisions = fx::golden_decisions();
@@ -1849,13 +1914,13 @@ mod tests {
     #[test]
     fn a_spec_may_not_use_capabilities_the_template_does_not_declare() {
         let rec = record_snapshot(&executed_snapshot(), RecordOptions::default()).unwrap();
-        let mut narrowed_snapshot = ozpb_registry::dev::account_advisory_successor(
+        let mut narrowed_snapshot = ozpb_registry::dev::scope_v2_template_successor(
             ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE),
         )
         .unwrap();
         let template = narrowed_snapshot
             .templates
-            .get_mut("policy-templates/scope@1")
+            .get_mut("policy-templates/scope@2")
             .expect("the dev snapshot declares the scope template");
         template
             .constraint_kinds
@@ -1876,13 +1941,13 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
 
         let err = synthesize_policy(&input, &registry_trust()).unwrap_err();
         assert_eq!(err.code, EC::EUnsupportedPattern);
         assert!(
-            err.message.contains("policy-templates/scope@1"),
+            err.message.contains("policy-templates/scope@2"),
             "the refusal must name the family that resolved: {}",
             err.message
         );
@@ -1915,7 +1980,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
 
         // Control: the identical import that ships its transaction result is `self_supplied`
@@ -1969,7 +2034,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
         let err = synthesize_policy(&input, &registry_trust()).unwrap_err();
         assert_eq!(
@@ -1999,7 +2064,7 @@ mod tests {
                     .unwrap()
                     .to_hex(),
             ),
-            template_family: "policy-templates/scope@1".to_string(),
+            template_family: "policy-templates/scope@2".to_string(),
         };
         let output = synthesize_policy(&input, &registry_trust()).unwrap();
 

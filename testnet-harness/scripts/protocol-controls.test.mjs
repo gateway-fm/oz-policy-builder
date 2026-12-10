@@ -44,16 +44,16 @@ test('W3 controls prove bounded calls, independent token authority, actual expir
     'wrong_signer', 'zero_signers', 'independent_token', 'token_cap', 'delegate_swap', 'count_cap', 'token_count_cap',
     'expired_rule', 'cleanup', 'post_revocation']);
   // The transfer rule's own policy must refuse something the delegate could otherwise use alone.
-  assert.deepEqual(expected(f, 'token_cap'), { enforcer: C(3), code: 6 });
+  assert.deepEqual(expected(f, 'token_cap'), { enforcer: C(3), code: 3905 });
   assert.equal(f.calls.find((call) => call.name === 'token_cap').control, 'direct_token_cap');
-  assert.deepEqual(expected(f, 'token_count_cap'), { enforcer: C(3), code: 7 });
+  assert.deepEqual(expected(f, 'token_count_cap'), { enforcer: C(3), code: 3906 });
   assert.equal(f.calls.find((call) => call.name === 'token_count_cap').control, 'direct_token');
   assert.equal(f.run.walkthrough.controls.control_set, 4);
   assert.equal(f.calls.filter((call) => call.mode === 'execute').length, 1);
-  assert.deepEqual(expected(f, 'input_cap'), { enforcer: C(2), code: 6 });
+  assert.deepEqual(expected(f, 'input_cap'), { enforcer: C(2), code: 3905 });
   assert.deepEqual(expected(f, 'wrong_signer'), { enforcer: C(1), code: 3016 });
   assert.deepEqual(expected(f, 'independent_token'), { permit: true });
-  assert.deepEqual(expected(f, 'count_cap'), { enforcer: C(2), code: 7 });
+  assert.deepEqual(expected(f, 'count_cap'), { enforcer: C(2), code: 3906 });
   assert.deepEqual(expected(f, 'expired_rule'), { enforcer: C(1), code: 3002 });
   assert.deepEqual(expected(f, 'post_revocation'), { enforcer: C(1), code: 3000 });
   assert.equal(f.run.walkthrough.controls.steps.find((step) => step.name === 'expiry_wait').ledger, 281);
@@ -63,10 +63,10 @@ test('W1 controls wait for accrual before the one delegated claim and keep its o
   assert.equal((await f.execute()).status, 'completed');
   assert.deepEqual(f.calls.map((call) => call.name), ['reserve_ids', 'claim_recipient', 'pool_function',
     'wrong_signer', 'zero_signers', 'delegate_claim', 'count_cap', 'expired_rule', 'cleanup', 'post_revocation']);
-  assert.deepEqual(expected(f, 'reserve_ids'), { enforcer: C(2), code: 6 });
-  assert.deepEqual(expected(f, 'claim_recipient'), { enforcer: C(2), code: 6 });
+  assert.deepEqual(expected(f, 'reserve_ids'), { enforcer: C(2), code: 3905 });
+  assert.deepEqual(expected(f, 'claim_recipient'), { enforcer: C(2), code: 3905 });
   // Another pool function is refused before any argument is compared: FunctionNotAllowed.
-  assert.deepEqual(expected(f, 'pool_function'), { enforcer: C(2), code: 5 });
+  assert.deepEqual(expected(f, 'pool_function'), { enforcer: C(2), code: 3904 });
   assert.equal(f.calls.find((call) => call.name === 'delegate_claim').mode, 'execute');
   const steps = f.run.walkthrough.controls.steps.map((step) => step.name);
   assert.ok(steps.indexOf('accrual_wait') < steps.indexOf('delegate_claim'));
@@ -112,13 +112,13 @@ test('W3 controls tamper the route three ways, name a foreign recipient and anot
   const f = fixture();
   await f.execute();
   for (const name of ['path_reordered', 'path_extended', 'path_truncated']) {
-    assert.deepEqual(expected(f, name), { enforcer: C(2), code: 6 }, name);
+    assert.deepEqual(expected(f, name), { enforcer: C(2), code: 3905 }, name);
     assert.equal(f.calls.find((call) => call.name === name).control, name);
   }
   // The router asks `to` to authorize; a foreign `to` never reaches the account or its policies.
   assert.deepEqual(expected(f, 'foreign_recipient'), { recipient_refusal: true });
   // The generated policy checks the function name before any argument: FunctionNotAllowed.
-  assert.deepEqual(expected(f, 'router_function'), { enforcer: C(2), code: 5 });
+  assert.deepEqual(expected(f, 'router_function'), { enforcer: C(2), code: 3904 });
   const step = f.run.walkthrough.controls.steps.find((s) => s.name === 'foreign_recipient');
   assert.equal(step.result, 'verified_recipient_refusal');
   assert.equal(step.enforcer, undefined);
@@ -127,7 +127,7 @@ test('W3 controls tamper the route three ways, name a foreign recipient and anot
 test('later and maximum deadlines are denied by the router policy without submission', async () => {
   const f = fixture(); await f.execute();
   for (const name of ['deadline_plus_one', 'maximum_deadline']) {
-    assert.deepEqual(expected(f, name), { enforcer: C(2), code: 6 });
+    assert.deepEqual(expected(f, name), { enforcer: C(2), code: 3905 });
     assert.equal(f.calls.find((call) => call.name === name).mode, 'simulate');
     assert.equal(f.run.walkthrough.controls.steps.find((s) => s.name === name).result, 'verified_denial');
   }

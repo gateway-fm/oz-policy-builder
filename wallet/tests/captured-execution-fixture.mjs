@@ -130,8 +130,8 @@ export function capturedFrames({ capture, captureHash, account, delegate, recipi
       captured_reads: [keys.instance, keys.balance, keys.recipient], created_keys: [keys.accountNonce, keys.delegateNonce].sort(),
       written_keys: [keys.balance, keys.recipient, ...(capped ? [keys.counter] : [])].sort(), ttl_extended_keys: [keys.balance],
       undeclared_reads: [], unexpected_changes: [] },
-    denial(CASE_IDS[1], `captured amount[2] = ${BigInt(amount) + 1n}`, 'arg_equality', 6),
-    denial(CASE_IDS[2], 'captured call with no authenticated signers', 'zero_signers', 1),
+    denial(CASE_IDS[1], `captured amount[2] = ${BigInt(amount) + 1n}`, 'arg_equality', 3905),
+    denial(CASE_IDS[2], 'captured call with no authenticated signers', 'zero_signers', 3900),
   ];
   const result = { type: 'result', schema: 1, layer: 'captured_target', binding, execution_network_id: executionNetworkId,
     capture_hash: captureHash, candidate_state_hash: H('c'), capture_provenance: 'rpc_reported', observed_ledger: observed,

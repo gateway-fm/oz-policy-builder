@@ -244,7 +244,7 @@ the toolkit has checked, and the install-time checks load it again.
 ozpb registry monitor --published registry/mainnet --registry-roots roots.json \
   --network "Public Global Stellar Network ; September 2015" \
   --wasm-hash <account wasm hash> --wasm-hash <owner verifier wasm hash> \
-  --wasm-hash <reviewed policy wasm hash> --template policy-templates/scope@1 \
+  --wasm-hash <reviewed policy wasm hash> --template policy-templates/scope@2 \
   --expiry-window-days 14
 ```
 

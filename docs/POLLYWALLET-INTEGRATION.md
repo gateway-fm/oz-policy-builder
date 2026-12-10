@@ -700,8 +700,10 @@ It supports the grant this route generates from the sample transfer: one rule on
 native asset, one Ed25519 delegate, a call cap, and one exact-amount `transfer` to a G account
 of at most 1,000,000 stroops, so that the adjacent denial stays within the helper's bound. Two
 cases run: the exact transfer (`target:original:0`), which the candidate must permit, and one
-stroop more (`target:argument-denial:0`), which it must refuse with `NoTupleMatched` (6). This is
-two named cases, not the derived deny suite.
+stroop more (`target:argument-denial:0`), which it must refuse with `NoTupleMatched` (3905). This
+is two named cases, not the derived deny suite. The codes are those of template family
+`policy-templates/scope@2`; the runs recorded below, against `policy-templates/scope@1`
+candidates, show that family's 6 and 7 for the same refusals.
 
 1. **Prepare.** The backend reads, through the operator RPC: the helper's instance and code,
    which must run the reviewed helper Wasm and stay live past the signatures' expiry; the
@@ -999,7 +1001,7 @@ three uses per installation.
 under fresh signatures with the same bounds, reads the counter at 1 first, and only simulates it in
 enforce mode. It is never submitted. Only an answer from a node at or past the payment's ledger is
 judged. The result counts as the call cap refusing only when the response is the generated
-policy's own `CallCountExceeded` (7). That code must come from the account's authentication of
+policy's own `CallCountExceeded` (3906). That code must come from the account's authentication of
 exactly this envelope's entry, in the structured events and, where the RPC prints the event log
 into the error (stellar-rpc 30.0.0; 30.0.1 returns the host error alone), in that log too, with
 the same attribution rules as a [live denial](#live-enforcement-check). A permit of exactly this envelope
@@ -1224,7 +1226,7 @@ the transaction outside this route. Automatic browser recovery of this case rema
 
 ## Generated source support
 
-This integration supports the fixed `policy-templates/scope@1` generator and reproduces its
+This integration supports the fixed `policy-templates/scope@2` generator and reproduces its
 source/Wasm itself. Proposal import regenerates a permission description; it does not execute
 or install source code supplied in the proposal. Custom policy source is unavailable in this
 wallet. A custom-source review, risk acknowledgement and installation flow is not implemented.

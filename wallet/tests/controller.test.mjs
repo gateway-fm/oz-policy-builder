@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 const caseResults = (denials) => [
   { class: 'original', expectedPermit: true, permitted: true, agree: true },
   ...Array.from({ length: denials }, () => ({ class: 'arg_equality', expectedPermit: false, permitted: false,
-    agree: true, stateUnchanged: true, refusedBy: 'policy', refusalCode: 6 })),
+    agree: true, stateUnchanged: true, refusedBy: 'policy', refusalCode: 3905 })),
 ];
 import { WalletController } from '../overlay/files/src/policy-builder/client/controller.mjs';
 import { LIVE_CONSENT_MIN_LEDGERS, LIVE_RUN_MIN_LEDGERS } from '../shared/live-consent.mjs';
+import { POLICY_ERRORS } from '../shared/policy-errors.mjs';
 
 const hash = (c) => c.repeat(64);
 const pins = { network: 'testnet', networkId: hash('1'), accountWasm: hash('2'), verifierWasm: hash('3') };
@@ -1081,7 +1082,7 @@ for (const change of ['rederived display', 'wallet account']) test(`lost replace
 const USE = Object.freeze({ status: 'used', installationId: hash('6'), ruleId: 1, transactionHash: hash('a'), ledger: 200, trust: 'rpc_reported',
   amountStroops: '1000000', recipient: `G${'B'.repeat(55)}`, delegate: DELEGATE, callCount: { before: 0, after: 1, max: 1, readLedger: 201 },
   signedBy: 'automation_delegate_only', ownerAsked: false, feeChargedStroops: '60000' });
-const REPEAT = Object.freeze({ outcome: 'deny', reason: 'call_count_exceeded', enforcer: 'policy1', code: 7, host: 'HostError: Error(Auth, InvalidAction)',
+const REPEAT = Object.freeze({ outcome: 'deny', reason: 'call_count_exceeded', enforcer: 'policy1', code: POLICY_ERRORS.CallCountExceeded, host: 'HostError: Error(Auth, InvalidAction)',
   amount: '1000000', envelope_xdr_sha256: hash('b'), simulation_ledger: 205, signature_expiration_ledger: 230, submitted: false,
   usedBy: hash('a'), account: 'account', policy: 'policy1', ruleId: 1 });
 async function installedWithDelegate(change = () => {}) {
@@ -1129,7 +1130,7 @@ test('a second try is shown as the backend judged it, and a refusal counts only 
   await f.controller.useGrant();
   await f.controller.tryGrantAgain();
   assert.deepEqual(f.controller.state.grantRepeat, failed);
-  for (const change of [{ code: 6 }, { reason: 'policy_denied' }, { submitted: true }, { usedBy: hash('c') }]) {
+  for (const change of [{ code: POLICY_ERRORS.NoTupleMatched }, { reason: 'policy_denied' }, { submitted: true }, { usedBy: hash('c') }]) {
     const g = await installedWithDelegate((h) => { h.replies['try-grant-again'] = { repeat: { ...REPEAT, ...change } }; });
     await g.controller.useGrant();
     await assert.rejects(g.controller.tryGrantAgain(), /wallet action refused/, JSON.stringify(change));

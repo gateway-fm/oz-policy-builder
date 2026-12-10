@@ -226,18 +226,18 @@ fn swap_mutations_agree_through_the_smart_account() {
                     (MutationClass::NumericBoundary, index @ (0 | 1), false) => {
                         assert_eq!(
                             actual,
-                            Err(soroban_sdk::Error::from_contract_error(6)),
+                            Err(soroban_sdk::Error::from_contract_error(3905)),
                             "{} must fail with NoTupleMatched",
                             case.label
                         );
                         denied_numeric_positions.insert(index);
                     }
                     (MutationClass::ArgEquality, 2, false) => {
-                        assert_eq!(actual, Err(soroban_sdk::Error::from_contract_error(6)));
+                        assert_eq!(actual, Err(soroban_sdk::Error::from_contract_error(3905)));
                         denied_path = true;
                     }
                     (MutationClass::DifferentAddressArg, 3, false) => {
-                        assert_eq!(actual, Err(soroban_sdk::Error::from_contract_error(6)));
+                        assert_eq!(actual, Err(soroban_sdk::Error::from_contract_error(3905)));
                         denied_recipient = true;
                     }
                     (MutationClass::TypeConfusion, 4, true) => permitted_deadline = true,
