@@ -65,9 +65,11 @@ You need three terminals: the wallet backend, the wallet page, and Claude Code.
 node wallet/server/main.mjs --config /absolute/path/operator.json
 ```
 
-It prints a one-time session URL on `http://localhost:3000`. In a second terminal, in the
-Pollywallet checkout, run `pnpm dev`, then open that URL in Chrome. Keep the URL private and the
-page open until you finish.
+In a second terminal, in the Pollywallet checkout, run `pnpm dev`. The page server, not the
+backend, prints a one-time session URL on `http://localhost:3000`; open that URL in Chrome. Keep the
+URL private and the page open until you finish. If `pnpm dev` refuses to start because another
+process holds port 3000, stop that process first; if you restart `pnpm dev`, close the tab and
+restart the backend.
 
 **2. Make a payment.** Create a passkey and approve the account's deployment, then prepare the
 sample transfer (0.1 testnet XLM) and approve it with the passkey. Note the confirmed transaction

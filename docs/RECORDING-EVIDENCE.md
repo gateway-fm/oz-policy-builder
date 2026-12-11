@@ -13,8 +13,10 @@ The result remains an endpoint or importer assertion: internal consistency is no
 that the result belongs to a transaction included in a particular ledger.
 
 An executed import without a transaction result remains viewable as `incomplete` evidence.
-Changing its trust label cannot make it eligible for synthesis. Simulations cannot carry
-transaction-result or result-meta XDR.
+Changing its trust label cannot make it eligible for synthesis. No import is eligible, with or
+without its result: synthesis needs the authorizing account's code as an RPC recording reads it
+from the ledger, and the import format has no field for that observation. Simulations cannot
+carry transaction-result or result-meta XDR.
 
 Simulation state changes preserve their exact key and before/after XDR. Both admission and
 verification decode these values, check that their keys agree and their presence matches the
@@ -53,7 +55,10 @@ authorizer is the operation's own source account when the operation names one, o
 
 A simulation's entries are kept as returned. Record mode emits one for each address whose
 `require_auth` the simulated call reached, unsigned and with a placeholder nonce. They describe
-what the call would require, and no entry in them claims a signature.
+what the call would require, and no entry in them claims a signature. The envelope simulated
+carries no entries of its own: record mode is how they are found out, and entries already in it
+would stay in the recording's envelope without being what it evidences. Such an envelope is
+refused before any request.
 
 A consumed nonce proves only that the network checked the entry. Under `rpc_reported` it is
 still the endpoint's report, and under `self_supplied` the importer's.

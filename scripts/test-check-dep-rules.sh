@@ -54,9 +54,26 @@ expect "a missing CORES crate is caught" 1 "NOT IN THE WORKSPACE" "$code" "$out"
 # 3. A genuine forbidden edge must still be reported as a violation, and must not be confused
 #    with an absent package — the two failures have opposite remedies.
 out="$(run_mutated 's/^check_forbidden ozpb-evaluator ozpb-codegen$/check_forbidden ozpb-cli clap/')"; code=$?
-expect "a real forbidden edge is reported as a violation" 1 "FORBIDDEN EDGE" "$code" "$out"
+expect "a real forbidden edge is reported as a violation" 1 "FORBIDDEN DEPENDENCY: ozpb-cli -> clap" \
+    "$code" "$out"
 
-# 4. And the unmutated gate must still pass on this tree, or the cases above prove nothing.
+# 4. A forbidden crate reached through another dependency is a violation too, so the gate walks
+#    the resolved graph rather than the edges a crate declares. ozpb-cli reaches ozpb-codegen only
+#    through other workspace crates, which makes it the two-hop case of evaluator -> codegen.
+if cargo metadata --format-version 1 --no-deps | python3 -c '
+import json, sys
+packages = {package["name"]: package for package in json.load(sys.stdin)["packages"]}
+sys.exit(any(d["name"] == "ozpb-codegen" for d in packages["ozpb-cli"]["dependencies"]))'; then
+    out="$(run_mutated 's/^check_forbidden ozpb-harness ozpb-codegen$/check_forbidden ozpb-cli ozpb-codegen/')"
+    code=$?
+    expect "a forbidden crate two hops away is reported as a violation" 1 \
+        "FORBIDDEN DEPENDENCY: ozpb-cli -> ozpb-[a-z-]* -> ozpb-codegen$" "$code" "$out"
+else
+    echo "FAIL: ozpb-cli now declares ozpb-codegen, so case 4 needs another two-hop example"
+    fail=1
+fi
+
+# 5. And the unmutated gate must still pass on this tree, or the cases above prove nothing.
 out="$(bash "$GATE" 2>&1)"; code=$?
 expect "the real gate passes on this workspace" 0 "dependency rules OK" "$code" "$out"
 

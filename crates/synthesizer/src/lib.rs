@@ -48,7 +48,7 @@ pub struct SynthesisInput {
     pub registry_snapshot: Hash32,
     /// Reviewed spending-limit wasm hash from the policy capability registry, if any.
     pub spending_limit_capability: Option<Hash32>,
-    /// Audited template-family identity for the generated scope policy.
+    /// Registered template-family identity for the generated scope policy.
     pub template_family: String,
     pub template_capability_schema: Hash32,
     /// Reviewed, code-hash-bound contract adapters resolved by the caller (§4.3 / §6.1).
@@ -67,11 +67,15 @@ pub struct UserDecisions {
     /// Who may act under this grant (REQUIRED — not inferrable from the recording).
     pub delegate_signers: Vec<SignerSpec>,
     pub predicate: PredicateChoice,
-    /// Grant lifetime as a ledger sequence; `None` requires the explicit unlimited ack.
+    /// Grant lifetime as a ledger sequence. `None` requires the explicit no-expiry ack, and so
+    /// does a ledger that ends nothing in practice: more than [`MAX_ENTRY_TTL_LEDGERS`] after
+    /// the newest evidence ledger, or `u32::MAX`.
     pub valid_until_ledger: Option<u32>,
-    /// Explicit, high-blast-radius acknowledgment that the grant never expires.
+    /// Explicit, high-blast-radius acknowledgment that the grant never expires, or not in
+    /// practice.
     pub no_expiry_acknowledged: bool,
-    /// Per-installation call cap; `None` requires the explicit unlimited-calls ack.
+    /// Per-installation call cap. `None` requires the explicit unlimited-calls ack, and so does
+    /// `u32::MAX`, which caps nothing in practice.
     pub max_calls: Option<u32>,
     /// Explicit, high-blast-radius acknowledgment that the grant has no call cap. Absent reads
     /// as `false`, so a caller that drops it gets a question, never an uncapped grant.
@@ -193,6 +197,53 @@ pub enum SynthError {
 // synthesize(): the pure core
 // ---------------------------------------------------------------------------------------
 
+/// The furthest ahead of the current ledger any ledger entry's TTL can reach: the network's
+/// state-archival setting `maxEntryTtl`, 3,110,400 ledgers (about 180 days at five seconds a
+/// ledger), as mainnet's `ConfigSettingStateArchival` entry held it at ledger 65,821,272. A
+/// grant valid longer than this after its newest evidence ledger outlasts the longest life the
+/// network gives any entry, so synthesis treats it as no expiry and asks for that
+/// acknowledgement.
+pub const MAX_ENTRY_TTL_LEDGERS: u32 = 3_110_400;
+
+/// The newest ledger the evidence shows: each recording's own ledger and the ledgers its
+/// executables were observed at. A grant's lifetime is counted from it, the latest point the
+/// evidence places the present at.
+fn newest_evidence_ledger(bundles: &[RecordingBundle]) -> Option<u32> {
+    bundles
+        .iter()
+        .flat_map(|bundle| {
+            bundle.ledger.into_iter().chain(
+                bundle
+                    .contract_executables
+                    .values()
+                    .map(|observation| observation.observed_ledger),
+            )
+        })
+        .map(|ledger| ledger.0)
+        .max()
+}
+
+/// Whether a grant valid until `ledger` outlives every ledger entry, counted from the newest
+/// evidence ledger. `u32::MAX` always does: no ledger follows it. Without an evidence ledger
+/// nothing is counted, and synthesis fails anyway for want of the account's observation.
+fn outlives_every_entry(ledger: u32, evidence_ledger: Option<u32>) -> bool {
+    ledger == u32::MAX
+        || evidence_ledger
+            .is_some_and(|evidence| ledger > evidence.saturating_add(MAX_ENTRY_TTL_LEDGERS))
+}
+
+/// A lifetime as the rationale and the findings state it.
+fn lifetime_from(ledger: u32, evidence_ledger: Option<u32>) -> String {
+    match evidence_ledger {
+        Some(evidence) if ledger > evidence => format!(
+            "{} ledgers after the newest ledger in the evidence ({evidence})",
+            ledger - evidence
+        ),
+        Some(evidence) => format!("not after the newest ledger in the evidence ({evidence})"),
+        None => "counted from no ledger: the evidence names none".to_string(),
+    }
+}
+
 pub fn synthesize(
     input: &SynthesisInput,
     decisions: &UserDecisions,
@@ -280,6 +331,10 @@ pub fn synthesize(
             ));
         }
     }
+    // A lifetime too long to expire in practice, and a cap too large to be reached, ask the
+    // questions no expiry and no cap ask: otherwise a finite number would answer them without
+    // the user ever being asked.
+    let evidence_ledger = newest_evidence_ledger(&input.bundles);
     match (
         decisions.valid_until_ledger,
         decisions.no_expiry_acknowledged,
@@ -289,11 +344,22 @@ pub fn synthesize(
              non-expiring grant (high blast radius)"
                 .to_string(),
         )),
+        (Some(ledger), false) if outlives_every_entry(ledger, evidence_ledger) => {
+            errors.push(SynthError::NeedsDecision(format!(
+                "grant lifetime: valid_until_ledger {ledger} is {}, longer than the network \
+                 keeps any ledger entry live ({MAX_ENTRY_TTL_LEDGERS} ledgers); provide an \
+                 earlier ledger, or explicitly acknowledge a grant that does not expire in \
+                 practice (no_expiry_acknowledged, high blast radius)",
+                lifetime_from(ledger, evidence_ledger)
+            )))
+        }
         // Two answers to one question: picking either would decide for the user.
-        (Some(ledger), true) => errors.push(SynthError::InvalidDecision(format!(
-            "grant lifetime: valid_until_ledger {ledger} contradicts no_expiry_acknowledged; \
-             choose one"
-        ))),
+        (Some(ledger), true) if !outlives_every_entry(ledger, evidence_ledger) => {
+            errors.push(SynthError::InvalidDecision(format!(
+                "grant lifetime: valid_until_ledger {ledger} contradicts \
+                 no_expiry_acknowledged; choose one"
+            )))
+        }
         _ => {}
     }
     match (decisions.max_calls, decisions.unlimited_calls_acknowledged) {
@@ -302,10 +368,18 @@ pub fn synthesize(
              (unlimited_calls_acknowledged, high blast radius)"
                 .to_string(),
         )),
-        (Some(max_calls), true) => errors.push(SynthError::InvalidDecision(format!(
-            "call cap: max_calls {max_calls} contradicts unlimited_calls_acknowledged; \
-             choose one"
+        (Some(u32::MAX), false) => errors.push(SynthError::NeedsDecision(format!(
+            "call cap: max_calls {} is the largest count there is and caps nothing a grant \
+             reaches; provide a smaller cap, or explicitly acknowledge unlimited calls \
+             (unlimited_calls_acknowledged, high blast radius)",
+            u32::MAX
         ))),
+        (Some(max_calls), true) if max_calls != u32::MAX => {
+            errors.push(SynthError::InvalidDecision(format!(
+                "call cap: max_calls {max_calls} contradicts unlimited_calls_acknowledged; \
+                 choose one"
+            )))
+        }
         _ => {}
     }
     if let PredicateChoice::Threshold { n } = decisions.predicate {
@@ -448,6 +522,21 @@ pub fn synthesize(
             per_contract.len()
         ));
     }
+    rationale.push(match decisions.valid_until_ledger {
+        None => "grant lifetime: NO EXPIRY — the user explicitly acknowledged a grant that \
+                 never expires (high blast radius)"
+            .to_string(),
+        Some(ledger) if outlives_every_entry(ledger, evidence_ledger) => format!(
+            "grant lifetime: valid until ledger {ledger}, {}: NO EXPIRY IN PRACTICE — longer \
+             than the network keeps any ledger entry live ({MAX_ENTRY_TTL_LEDGERS} ledgers); \
+             the user explicitly acknowledged it (high blast radius)",
+            lifetime_from(ledger, evidence_ledger)
+        ),
+        Some(ledger) => format!(
+            "grant lifetime: valid until ledger {ledger}, {}",
+            lifetime_from(ledger, evidence_ledger)
+        ),
+    });
 
     let authorization = AuthorizationSpec {
         kind: match decisions.predicate {
@@ -598,6 +687,14 @@ pub fn synthesize(
                         "max_calls {max_calls} is below the {largest_observed_sequence} calls \
                          observed for {contract} in one representative recording"
                     )));
+                }
+                // Reached only with the unlimited acknowledgement (checked above).
+                if max_calls == u32::MAX {
+                    rationale.push(format!(
+                        "{contract}: NO CALL CAP IN PRACTICE — max_calls {max_calls} is the \
+                         largest count there is; the user explicitly acknowledged unlimited \
+                         calls (high blast radius)"
+                    ));
                 }
                 vec![StateSpec::CallCountPerInstallation { max_calls }]
             }
@@ -1971,68 +2068,76 @@ mod tests {
 
     #[test]
     fn a_reviewed_adapter_bound_to_the_observed_code_hash_derives_widenings() {
-        use adapters::{Adapter, ArgRole, FnRoles};
+        use ozpb_recorder_core::{ArgSummary, AuthorizedCall, ObservedExecutable};
 
-        let target = format!("{}", stellar_strkey::Contract([2u8; 32]));
-        let code_hash = sha256(b"reviewed-token-wasm");
-
-        let mut input = input();
-        // The recorder observed the target's on-chain code hash — the adapter binds to it.
-        input.bundles[0].contract_executables.insert(
-            target.clone(),
-            ExecutableObservation {
-                executable: ObservedExecutable::Wasm { code_hash },
-                observed_ledger: LedgerSeq(4_200_100),
-                last_modified_ledger: None,
-                live_until_ledger: None,
+        // The router's swap, recorded against the code the reviewed adapter is bound to. No user
+        // widening: the adapter, one this build implements, is the only widening source.
+        let mut input = crate::fixtures::golden_input();
+        let target = crate::fixtures::golden_token_strkey();
+        let code_hash = sha256(b"reviewed-router-wasm");
+        input.bundles[0]
+            .contract_executables
+            .get_mut(&target)
+            .unwrap()
+            .executable = ObservedExecutable::Wasm { code_hash };
+        input.adapters = vec![adapters::soroswap_router_adapter(code_hash)];
+        input.spending_limit_capability = None;
+        let mut d = crate::fixtures::golden_decisions();
+        d.spending_limit = None;
+        d.widenings = vec![];
+        let path = stellar_xdr::ScVal::Vec(Some(
+            vec![stellar_xdr::ScVal::Address(
+                stellar_xdr::ScAddress::Contract(stellar_xdr::ContractId(stellar_xdr::Hash(
+                    [2; 32],
+                ))),
+            )]
+            .try_into()
+            .unwrap(),
+        ));
+        let AuthorizedCall::Contract { fn_name, args, .. } =
+            &mut input.bundles[0].authorizations[0].root.call
+        else {
+            unreachable!()
+        };
+        *fn_name = "swap_exact_tokens_for_tokens".into();
+        *args = vec![
+            ArgSummary::I128(1000),
+            ArgSummary::I128(950),
+            ArgSummary::Other {
+                xdr_base64: path.to_xdr_base64(stellar_xdr::Limits::none()).unwrap(),
             },
-        );
-        // `amount` (arg 2) is a MaxInput → the reviewed adapter caps it from above; from/to
-        // keep their exact roles. This is a non-user widening path: provenance is adapter-derived.
-        let mut functions = std::collections::BTreeMap::new();
-        functions.insert(
-            "transfer".to_string(),
-            FnRoles {
-                fn_name: "transfer".to_string(),
-                arg_types: vec![
-                    ozpb_domain::target_adapters::ArgumentType::Address,
-                    ozpb_domain::target_adapters::ArgumentType::Address,
-                    ozpb_domain::target_adapters::ArgumentType::I128,
-                ],
-                arg_roles: vec![ArgRole::ExactOnly, ArgRole::ExactOnly, ArgRole::MaxInput],
-            },
-        );
-        input.adapters = vec![Adapter {
-            name: "reviewed-token@1".to_string(),
-            target_code_hash: code_hash,
-            functions,
-        }];
-
-        let mut d = decisions();
-        d.widenings = vec![]; // no user widening — the adapter is the only widening source
+            ArgSummary::Address(crate::fixtures::golden_account_strkey()),
+            ArgSummary::U64(2000),
+        ];
         let out = synthesize(&input, &d).unwrap();
         let rule = &out.spec.rules[0];
         let call = &rule.allowed_calls[0];
 
-        // arg 2 is adapter-derived: LeI128 capped at the observed amount, code-hash-bound.
+        // The input amount (a maximum-input role) is capped at the recorded value, code-hash-bound.
         assert_eq!(
-            call.args[2].constraint,
+            call.args[0].constraint,
             Constraint::LeI128 {
-                max: "500000000".to_string()
+                max: "1000".to_string()
             }
         );
         assert!(
             matches!(
-                &call.args[2].provenance,
+                &call.args[0].provenance,
                 Provenance::AdapterDerived { adapter, code_hash: h }
-                    if adapter == "reviewed-token@1" && *h == code_hash
+                    if adapter == "soroswap-router@2" && *h == code_hash
             ),
-            "arg 2 must carry AdapterDerived provenance, got {:?}",
-            call.args[2].provenance
+            "arg 0 must carry AdapterDerived provenance, got {:?}",
+            call.args[0].provenance
         );
-        // ExactOnly-role args stay exact.
-        assert_eq!(call.args[0].provenance, Provenance::ObservedExact);
-        assert_eq!(call.args[1].provenance, Provenance::ObservedExact);
+        // Every other role keeps its argument exact; version 2 keeps the deadline exact too.
+        for arg in &call.args[1..] {
+            assert_eq!(
+                arg.provenance,
+                Provenance::ObservedExact,
+                "arg {}",
+                arg.index
+            );
+        }
 
         // A code-hash-bound adapter claim escalates the drift policy to refuse-on-drift (§6.1).
         let target_hash = rule.context.target_code_hash.as_ref().unwrap();
@@ -2040,36 +2145,29 @@ mod tests {
         assert_eq!(target_hash.on_drift, DriftResponse::Refuse);
 
         // The adapter's cap sets no floor either. No user acknowledges it, so the rationale says
-        // it, with what refuses a negative amount: here the composed spending limit, which reads
-        // this transfer amount; without it, only the target.
-        let open_floor = |refusal: &str| {
-            format!(
-                "{target}/transfer arg 2: NO FLOOR — adapter 'reviewed-token@1' caps this \
-                 argument at 500000000 from its reviewed maximum-input role and sets no floor, so \
-                 every smaller value passes, negative amounts included; {refusal}"
-            )
-        };
-        assert!(
-            out.rationale.contains(&open_floor(
-                "the generated scope policy has no non-negativity check; the composed spending \
-                 limit refuses a negative amount"
-            )),
-            "{:#?}",
-            out.rationale
+        // it, with what refuses a negative amount: with no spending limit composed, the target.
+        let open_floor = format!(
+            "{target}/swap_exact_tokens_for_tokens arg 0: NO FLOOR — adapter 'soroswap-router@2' \
+             caps this argument at 1000 from its reviewed maximum-input role and sets no floor, \
+             so every smaller value passes, negative amounts included; the generated scope \
+             policy has no non-negativity check, so only the target contract can refuse a \
+             negative amount the cap admits"
         );
-        d.spending_limit = None;
-        let uncomposed = synthesize(&input, &d).unwrap();
-        assert!(
-            uncomposed.rationale.contains(&open_floor(
-                "the generated scope policy has no non-negativity check, so only the target \
-                 contract can refuse a negative amount the cap admits"
-            )),
-            "{:#?}",
-            uncomposed.rationale
-        );
+        assert!(out.rationale.contains(&open_floor), "{:#?}", out.rationale);
 
         // The adapter-derived spec still validates.
         assert!(out.spec.validate().is_ok());
+
+        // The same roles under a name this build does not implement vouch for nothing: the cap
+        // they derive is refused when the synthesized spec is validated.
+        let mut unimplemented = input.clone();
+        unimplemented.adapters[0].name = "reviewed-router@1".to_string();
+        let errors = synthesize(&unimplemented, &d).unwrap_err();
+        assert!(
+            errors.iter().any(|error| matches!(error,
+                SynthError::InvalidDecision(message) if message.contains("E_SPEC_ADAPTER_BINDING"))),
+            "{errors:?}"
+        );
     }
 
     #[test]
@@ -2194,6 +2292,190 @@ mod tests {
         assert!(errs
             .iter()
             .any(|e| matches!(e, SynthError::InvalidDecision(m) if m.contains("call cap"))));
+    }
+
+    /// The fixture's evidence: the transaction at 4,200,100, and the account observed a thousand
+    /// ledgers later, so the newest ledger is the observation's.
+    fn evidence_observed_at_4_201_100() -> SynthesisInput {
+        let mut i = input();
+        i.bundles[0]
+            .contract_executables
+            .get_mut(&account_strkey())
+            .unwrap()
+            .observed_ledger = LedgerSeq(4_201_100);
+        i
+    }
+
+    fn needs_lifetime_decision(errs: &[SynthError]) -> bool {
+        errs.iter()
+            .any(|e| matches!(e, SynthError::NeedsDecision(m) if m.contains("lifetime")))
+    }
+
+    /// Mainnet's `maxEntryTtl` is 3,110,400 ledgers: no ledger entry lives longer than that
+    /// without an extension. A grant valid longer than that after its newest evidence ledger
+    /// does not expire in practice, so it asks the question no expiry asks; up to it, it is an
+    /// ordinary expiry, which the no-expiry acknowledgement contradicts. Either way the
+    /// rationale states the lifetime.
+    #[test]
+    fn a_lifetime_beyond_the_longest_entry_ttl_needs_the_no_expiry_ack() {
+        let horizon = 4_201_100 + 3_110_400;
+        for ledger in [horizon + 1, u32::MAX] {
+            let mut d = decisions();
+            d.valid_until_ledger = Some(ledger);
+            let errs = synthesize(&evidence_observed_at_4_201_100(), &d).unwrap_err();
+            assert!(needs_lifetime_decision(&errs), "{ledger}: {errs:?}");
+            d.no_expiry_acknowledged = true;
+            let out = synthesize(&evidence_observed_at_4_201_100(), &d)
+                .unwrap_or_else(|errs| panic!("{ledger}: {errs:?}"));
+            assert_eq!(
+                out.spec.rules[0].valid_until.as_ref().map(|v| v.ledger.0),
+                Some(ledger)
+            );
+            let lifetime = format!(
+                "grant lifetime: valid until ledger {ledger}, {} ledgers after the newest ledger \
+                 in the evidence (4201100)",
+                ledger - 4_201_100
+            );
+            assert!(
+                out.rationale.iter().any(|line| line.starts_with(&lifetime)
+                    && line.contains("NO EXPIRY IN PRACTICE")
+                    && line.contains("high blast radius")),
+                "{:?}",
+                out.rationale
+            );
+            assert!(out.spec.validate().is_ok());
+        }
+        for ledger in [horizon - 1, horizon] {
+            let mut d = decisions();
+            d.valid_until_ledger = Some(ledger);
+            let out = synthesize(&evidence_observed_at_4_201_100(), &d)
+                .unwrap_or_else(|errs| panic!("{ledger}: {errs:?}"));
+            assert_eq!(
+                out.spec.rules[0].valid_until.as_ref().map(|v| v.ledger.0),
+                Some(ledger)
+            );
+            let stated = format!(
+                "grant lifetime: valid until ledger {ledger}, {} ledgers after the newest ledger \
+                 in the evidence (4201100)",
+                ledger - 4_201_100
+            );
+            assert!(out.rationale.contains(&stated), "{:?}", out.rationale);
+            d.no_expiry_acknowledged = true;
+            let errs = synthesize(&evidence_observed_at_4_201_100(), &d).unwrap_err();
+            assert!(
+                errs.iter()
+                    .any(|e| matches!(e, SynthError::InvalidDecision(m)
+                    if m.contains("lifetime") && m.contains("contradicts"))),
+                "{ledger}: {errs:?}"
+            );
+        }
+    }
+
+    /// Counted near the top of the ledger range, the horizon would pass `u32::MAX`: the lifetime
+    /// is then within it up to the last ledger, and `u32::MAX` itself, which no later ledger
+    /// follows, still needs the acknowledgement.
+    #[test]
+    fn a_lifetime_counted_near_the_last_ledger_does_not_overflow() {
+        let mut i = input();
+        let near_the_end = u32::MAX - 10;
+        i.bundles[0].ledger = Some(LedgerSeq(near_the_end));
+        for observation in i.bundles[0].contract_executables.values_mut() {
+            observation.observed_ledger = LedgerSeq(near_the_end);
+        }
+        let mut d = decisions();
+        d.valid_until_ledger = Some(u32::MAX - 1);
+        let out = synthesize(&i, &d).unwrap_or_else(|errs| panic!("{errs:?}"));
+        assert!(out
+            .rationale
+            .iter()
+            .any(|line| line.contains("9 ledgers after")));
+        d.valid_until_ledger = Some(u32::MAX);
+        assert!(needs_lifetime_decision(&synthesize(&i, &d).unwrap_err()));
+    }
+
+    /// A lifetime is counted only forward: an expiry at or before the newest evidence ledger is
+    /// stated as such, not as a lifetime of zero or less.
+    #[test]
+    fn a_lifetime_ending_by_the_evidence_ledger_is_stated_as_not_after_it() {
+        for (ledger, stated) in [
+            (
+                4_200_099,
+                "not after the newest ledger in the evidence (4200100)",
+            ),
+            (
+                4_200_100,
+                "not after the newest ledger in the evidence (4200100)",
+            ),
+            (
+                4_200_101,
+                "1 ledgers after the newest ledger in the evidence (4200100)",
+            ),
+        ] {
+            let mut d = decisions();
+            d.valid_until_ledger = Some(ledger);
+            let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{errs:?}"));
+            let line = format!("grant lifetime: valid until ledger {ledger}, {stated}");
+            assert!(out.rationale.contains(&line), "{:?}", out.rationale);
+        }
+    }
+
+    /// No expiry at all is stated in the rationale as plainly as an uncapped grant is.
+    #[test]
+    fn an_acknowledged_lifetime_without_expiry_is_stated_in_the_rationale() {
+        let mut d = decisions();
+        d.valid_until_ledger = None;
+        d.no_expiry_acknowledged = true;
+        let out = synthesize(&input(), &d).unwrap();
+        assert!(out
+            .rationale
+            .iter()
+            .any(|line| line.starts_with("grant lifetime: NO EXPIRY")));
+    }
+
+    /// `u32::MAX` calls caps nothing a grant reaches, so it asks the question an uncapped grant
+    /// asks; one call fewer is an ordinary cap, which the unlimited acknowledgement contradicts.
+    #[test]
+    fn a_call_cap_of_u32_max_needs_the_unlimited_calls_ack() {
+        let mut d = decisions();
+        d.max_calls = Some(u32::MAX - 1);
+        let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{errs:?}"));
+        assert_eq!(
+            out.spec.rules[0].state,
+            vec![StateSpec::CallCountPerInstallation {
+                max_calls: u32::MAX - 1
+            }]
+        );
+        d.unlimited_calls_acknowledged = true;
+        assert!(synthesize(&input(), &d).unwrap_err().iter().any(|e| matches!(
+            e,
+            SynthError::InvalidDecision(m) if m.contains("call cap") && m.contains("contradicts")
+        )));
+
+        d.max_calls = Some(u32::MAX);
+        d.unlimited_calls_acknowledged = false;
+        assert!(synthesize(&input(), &d)
+            .unwrap_err()
+            .iter()
+            .any(|e| matches!(
+                e,
+                SynthError::NeedsDecision(m) if m.contains("call cap")
+            )));
+        d.unlimited_calls_acknowledged = true;
+        let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{errs:?}"));
+        assert_eq!(
+            out.spec.rules[0].state,
+            vec![StateSpec::CallCountPerInstallation {
+                max_calls: u32::MAX
+            }]
+        );
+        assert!(
+            out.rationale
+                .iter()
+                .any(|line| line.contains("NO CALL CAP IN PRACTICE")
+                    && line.contains("high blast radius")),
+            "{:?}",
+            out.rationale
+        );
     }
 
     #[test]

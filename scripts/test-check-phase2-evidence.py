@@ -25,7 +25,7 @@ class EvidenceGateTests(unittest.TestCase):
         self.bin.mkdir()
         # Release mode runs the range suite from the contracts workspace.
         (self.root / "contracts").mkdir()
-        for name in ["check-phase2-evidence.sh", "verify-phase2.sh",
+        for name in ["check-phase2-evidence.sh", "verify-phase2.sh", "run-required-tests.sh",
                      "check-unmodeled-acknowledged.py", "layer1-unmodeled-acknowledged.txt"]:
             shutil.copyfile(SCRIPTS / name, self.scripts / name)
         # Those gates have their own tests. Here their processes are controlled fixtures;
@@ -35,7 +35,7 @@ class EvidenceGateTests(unittest.TestCase):
         (self.scripts / "verify-phase1.sh").write_text(
             'printf "phase1 %s\\n" "$*" >> calls.log\nexit "${PHASE1_EXIT:-0}"\n', encoding="utf-8"
         )
-        for name in ["bash", "python3", "dirname", "tail", "mktemp", "rm"]:
+        for name in ["bash", "python3", "dirname", "tail", "mktemp", "rm", "tee", "grep"]:
             target = sys.executable if name == "python3" else shutil.which(name)
             self.assertIsNotNone(target, name)
             (self.bin / name).symlink_to(target)
@@ -51,8 +51,13 @@ if "reference-suite" in sys.argv:
     print(Path("report.json").read_text())
     sys.exit(int(os.environ.get("REPORT_EXIT", "0")))
 count = 0 if sys.argv[-2:] != ["--", "--exact"] else 1
+# The range suite's one ignored test, which release mode runs against the compiled Wasm.
+if "range_generated_suite" in sys.argv and sys.argv[-2:] == ["--", "--ignored"]:
+    count = 1
 if os.environ.get("EMPTY_MATCH") and os.environ["EMPTY_MATCH"] in arguments:
     count = 0
+if count and sys.argv[-1] == "--ignored":
+    print("test range_cases_agree_through_the_wasm_policy ... ok")
 print(f"test result: ok. {count} passed; 0 failed; 0 ignored; 10 filtered out;")
 ''')
         self.tool("stellar", '''
@@ -191,6 +196,14 @@ if mode != "missing":
         range_calls = (self.root / "contracts" / "calls.log").read_text()
         self.assertIn("--test range_generated_suite -- --ignored", range_calls)
         self.assert_wrapper_runs_evidence(result)
+
+    def test_release_requires_the_range_suite_to_run_its_wasm_test(self):
+        # Cargo exits 0 when the ignored test is renamed or gone; release mode must not.
+        result = self.run_gate("verify-phase2.sh", EMPTY_MATCH="range_generated_suite")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("AUTOMATED PHASE 2 CHECKS PASSED", result.stdout)
+        self.assertIn("required test did not run and pass: range_cases_agree_through_the_wasm_policy",
+                      result.stderr)
 
 
 if __name__ == "__main__":

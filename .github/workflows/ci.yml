@@ -117,6 +117,11 @@ jobs:
           python3 scripts/release-artifacts.py check-wire-contract --server target/debug/ozpb-mcp-server
       - name: Phase 2 gates refuse missing tests, failed producers, and omitted build evidence
         run: python3 scripts/test-check-phase2-evidence.py
+      # Cargo passes a run that matched no test. The release gates and the nightly workflow run
+      # ignored tests through scripts/run-required-tests.sh, which requires each named test's pass;
+      # this drives it through a stand-in cargo and checks those callers name every ignored test.
+      - name: ignored-test runs fail unless each test they exist for passed
+        run: python3 scripts/test-run-required-tests.py
       - name: mainnet corpus capture keeps only cases and instances the recorder accepts
         run: python3 -I scripts/test-mainnet-recorder-fixture.py
       - name: the development MCP wrapper configures a testnet-only RPC source
@@ -339,13 +344,19 @@ jobs:
     name: publication allowlist (no confidential material leaks)
     runs-on: ubuntu-latest
     steps:
+      # The whole history, because pushing a branch publishes every blob in it: a figure added
+      # in one commit and removed in the next leaves a clean tree and is public all the same.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       # Architecture §6.5: the public repo is produced from an allowlist. Two steps, because
-      # this one only ever sees a tree with nothing planted in it — it says the current tree is
-      # clean, which is necessary but is not the negative test §6.5 promises.
+      # this one only ever sees a history with nothing planted in it — it says the history is
+      # clean, which is necessary but is not the negative test §6.5 promises. It scans every
+      # blob reachable from the tested commit, binary ones included, about two seconds.
       - name: forbidden-content scan
+        env:
+          OZPB_PUBLICATION_SCAN: history
         run: bash scripts/check-publication-allowlist.sh
       # The negative test itself: sentinels are planted into a scratch tree and the gate must
       # refuse each one. It needs no private root, so it means the same thing here as on a
@@ -421,6 +432,10 @@ jobs:
           persist-credentials: false
       - name: advisory exception guard regressions
         run: python3 -B scripts/test-check-advisory-exception.py
+      # Against a stand-in cargo-deny: the first failing pass stops this gate, and the daily
+      # run's --keep-going runs every pass and still fails.
+      - name: license gate stops or keeps going as each caller needs
+        run: python3 -I scripts/test-check-licenses.py
       # Pinned, not latest — same reasoning as cargo-machete above. cargo-deny decides this
       # gate's verdict, and its advisory-database handling and lint defaults change between
       # releases, so a floating install can turn a green tree red (or the reverse) with no

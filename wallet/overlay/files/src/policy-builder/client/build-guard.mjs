@@ -6,6 +6,13 @@
 // shows a refusal and every upstream server function with an effect refuses. The Vite development
 // server never runs a mainnet session. Pure: it reads only the build's `import.meta.env`.
 
+/**
+ * The `import.meta.env` key only `vite build` defines (preview-gate.mjs's `buildNetworkMarker`, which the
+ * development server never runs). The development server run with NODE_ENV=production reports `DEV`
+ * false and `PROD` true, so those alone cannot tell it from a build.
+ */
+export const PRODUCTION_BUILD = 'OZPB_PRODUCTION_BUILD';
+
 /** The network a build was made for: `mainnet` only when built with `VITE_OZPB_NETWORK=mainnet`. */
 export function buildNetwork(env) {
   return env?.VITE_OZPB_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
@@ -13,10 +20,13 @@ export function buildNetwork(env) {
 
 /**
  * Whether this build may run a session on `network`: mainnet only in a production build made for
- * mainnet, never under the development server; a mainnet build runs no testnet session.
+ * mainnet, never under the development server, which has no build marker; a mainnet build runs no
+ * testnet session.
  */
 export function sessionAllowed(network, env) {
-  if (network === 'mainnet') return buildNetwork(env) === 'mainnet' && env?.DEV === false && env?.PROD === true;
+  if (network === 'mainnet') {
+    return buildNetwork(env) === 'mainnet' && env?.DEV === false && env?.PROD === true && env?.[PRODUCTION_BUILD] === true;
+  }
   return network === 'testnet' && buildNetwork(env) === 'testnet';
 }
 

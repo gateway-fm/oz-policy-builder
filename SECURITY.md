@@ -74,7 +74,7 @@ deliberately **not** claimed here, and are documented as boundaries rather than 
   - The agent's own key (`delegateKeyPath`), the delegate the grant names. Installing a grant
     requires it: the account-Wasm, captured-target and live checks, three of the four layers
     installation requires, sign as the delegate. The live check's delegate signature is a real
-    authorization on the session's network until its expiry, 12 ledgers after the check is prepared; with the
+    authorization on the session's network until its expiry, 12 ledgers after the latest ledger the operator's RPC endpoint reports when the check is prepared; with the
     owner's signature it is a submittable transfer, so installation waits until that ledger has
     passed. Without the file the wallet holds no delegate key and installation stays closed
     (`delegate_key_unavailable`). Whoever can read that file, or the backend's memory, holds the
@@ -135,6 +135,18 @@ accepted explicitly, with a reviewed scope and an expiry
 ([`docs/SECURITY-EXCEPTIONS.md`](docs/SECURITY-EXCEPTIONS.md)). The
 [incident-response guide](docs/INCIDENT-RESPONSE.md#d-an-upstream-advisory) walks through the
 advisory above as a worked example.
+
+An advisory published after a change merged reaches no pull request, so
+`.github/workflows/advisories.yml` runs the dependency check CI runs on every change
+(`scripts/check-licenses.sh`, with the pinned cargo-deny) once a day against current advisory
+data, and on demand. It runs every pass before failing (`--keep-going`), so its log names each
+failing lockfile, where a pull request's run stops at the first. It is a detective control: it
+blocks nothing. GitHub sends a failed scheduled run's notification only to whoever last edited
+the workflow's schedule, and in a public repository it disables the schedule after 60 days
+without repository activity
+([`schedule` event](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#schedule)).
+A quiet schedule is therefore no evidence of a clean tree: check the date and result of its latest
+run, or dispatch it, before relying on it.
 
 ## Supported versions
 

@@ -1,6 +1,7 @@
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, writeSync } from 'node:fs';
-import { dirname, isAbsolute, join, normalize } from 'node:path';
+import { isAbsolute, join, normalize } from 'node:path';
 import { Keypair, StrKey, hash } from '@stellar/stellar-sdk';
+import { checkParents } from './private-path.mjs';
 import { RawJson, parseJsonExact } from './raw-json.mjs';
 import { walletNetwork } from '../shared/networks.mjs';
 import { FeePayer, loadDelegateKey, loadFeePayerKey } from './fee-payer.mjs';
@@ -70,21 +71,25 @@ function mainnetRegistryTrust(rootsText, minimumVersion) {
 }
 const integer = (value, max) => Number.isSafeInteger(value) && value >= 1 && value <= max;
 
-// Walk from root down. Once a directory is trusted, another OS user cannot replace
-// its owned child. A root-owned sticky directory protects an owned child on Unix.
-function checkParents(path) {
-  const parent = dirname(path);
-  if (parent === path) return;
-  checkParents(parent);
-  const stat = lstatSync(parent);
-  if (!stat.isDirectory() || ![0, process.getuid()].includes(stat.uid)) refused();
-  if ((stat.mode & 0o022) && !(stat.uid === 0 && (stat.mode & 0o1000))) refused();
+/** How to fix a configured path refused for where it lives, as package managers' shared prefixes are. */
+const PRIVATE_COPY = 'Name a canonical path below directories that belong to you or root and deny group and other writes: for a shared '
+  + 'package-manager directory, a private copy under your home directory.';
+const pathRefused = (reason) => { throw Object.assign(new Error('wallet path refused'), { startup: `${reason} ${PRIVATE_COPY}` }); };
+
+/** `checkParents`, refused at startup with the directory it names. */
+function privateParents(path) {
+  try { checkParents(path); } catch (error) {
+    if (typeof error?.directory !== 'string') throw error;
+    pathRefused(error.message);
+  }
 }
 
 function pathInfo(path) {
   if (typeof path !== 'string' || path.length > 4096 || !isAbsolute(path) || normalize(path) !== path
-    || realpathSync(path) !== path || typeof process.getuid !== 'function') refused();
-  checkParents(path);
+    || typeof process.getuid !== 'function') refused();
+  const canonical = realpathSync(path);
+  if (canonical !== path) pathRefused(`${path} is not a canonical path: it resolves to ${canonical}.`);
+  privateParents(path);
   const stat = lstatSync(path);
   if (stat.isSymbolicLink() || ![0, process.getuid()].includes(stat.uid) || (stat.mode & 0o022)) refused();
   return stat;
@@ -183,7 +188,7 @@ export function loadWalletConfig(path) {
     })) : { maxFeeStroops: MAX_FEE_STROOPS, maxUploadFeeStroops: MAX_UPLOAD_FEE_STROOPS, sessionSpendCapStroops: null };
     if (operatorFunded && (fees.maxFeeStroops > fees.sessionSpendCapStroops || fees.maxUploadFeeStroops > fees.sessionSpendCapStroops)) refused();
     // Operator-funded: the operator's own key, which it funds; otherwise (testnet only) a disposable key Friendbot funds.
-    if (operatorFunded) checkParents(value.feePayerKeyPath);
+    if (operatorFunded) privateParents(value.feePayerKeyPath);
     const feePayer = operatorFunded ? loadFeePayerKey(value.feePayerKeyPath) : FeePayer.disposable();
     const pinnedWasmDir = Object.hasOwn(value, 'pinnedWasmDir') ? directory(value.pinnedWasmDir) : null;
     // The operator's published registry log (a directory of signed versions, or its head file), for `registry monitor`.
@@ -195,7 +200,7 @@ export function loadWalletConfig(path) {
     }
     // Operator-funded: the grant's delegate is the agent's key. Only this optional file gives the wallet a key it
     // may sign with as a delegate (for the checks that need its signatures and the one use of the grant).
-    if (Object.hasOwn(value, 'delegateKeyPath')) checkParents(value.delegateKeyPath);
+    if (Object.hasOwn(value, 'delegateKeyPath')) privateParents(value.delegateKeyPath);
     const delegateKey = Object.hasOwn(value, 'delegateKeyPath') ? loadDelegateKey(value.delegateKeyPath) : null;
     if (delegateKey && delegateKey.address === feePayer.address) {
       throw Object.assign(new Error('delegate key refused'), { startup: 'The delegate key must not be the fee payer\'s key: the fee '

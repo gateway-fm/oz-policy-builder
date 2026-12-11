@@ -9,7 +9,9 @@
 
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::{Json, Parameters};
-use rmcp::model::{CallToolResponse, CallToolResult, ServerCapabilities, ServerConfig};
+use rmcp::model::{
+    CallToolResponse, CallToolResult, Implementation, ServerCapabilities, ServerConfig,
+};
 use rmcp::{tool, tool_handler, tool_router, ServerHandler, ServiceExt};
 
 use ozpb_api_types::{
@@ -514,13 +516,17 @@ impl PolicyBuilderServer {
 
     /// Import a raw-XDR evidence bundle (offline) into a RecordingBundle. PURE. For
     /// transactions outside RPC retention; `self_supplied` trust at most — `incomplete`
-    /// without the transaction result XDR.
+    /// without the transaction result XDR. Synthesis refuses the recording either way: the
+    /// format has no field for the account-code observation an RPC recording makes.
     #[tool(
         name = "import_recording",
         description = "Record from a self-contained raw-XDR evidence bundle (offline). \
                        Pure; carries self_supplied trust (internally consistent but not \
                        network-verified) when the transaction result XDR is supplied and \
-                       agrees with the claimed outcome, incomplete without it."
+                       agrees with the claimed outcome, incomplete without it. Synthesis \
+                       refuses the recording either way (E_INCOMPATIBLE_ACCOUNT): it needs \
+                       the account's code as record_transaction or record_simulation reads \
+                       it from the ledger, and an import cannot carry that observation."
     )]
     async fn import_recording(
         &self,
@@ -567,8 +573,15 @@ impl ServerHandler for PolicyBuilderServer {
     }
 
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "OZ Accounts Policy Builder. Record a Stellar transaction, synthesize a \
+        // The library's default identity is its own crate name and version, which would tell a
+        // client it is talking to the protocol library rather than to this server.
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                env!("CARGO_PKG_NAME"),
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions(
+                "OZ Accounts Policy Builder. Record a Stellar transaction, synthesize a \
              minimum-permission OpenZeppelin smart-account policy, evaluate it, run the layer-1 \
              reference suite, generate reviewable Rust, verify generated artifacts offline, and \
              optionally simulate one exact envelope with preflight_transaction. Once the \
@@ -590,7 +603,7 @@ impl ServerHandler for PolicyBuilderServer {
              Signed authorization entries given to preflight_transaction stay live \
              authorizations until they expire. Widening a grant beyond exactly what was \
              observed requires explicit user decisions.",
-        )
+            )
     }
 }
 
@@ -731,6 +744,25 @@ pub(crate) mod tests {
             .expect("envelope XDR")
     }
 
+    /// The example invocation as record mode simulates it: before any authorization entry.
+    fn unauthorized_envelope() -> String {
+        use stellar_xdr::{Limits, OperationBody, TransactionEnvelope, WriteXdr};
+        let mut envelope = example_envelope();
+        let TransactionEnvelope::Tx(v1) = &mut envelope else {
+            panic!("the example envelope is a v1 transaction");
+        };
+        let mut operations = v1.tx.operations.to_vec();
+        for operation in &mut operations {
+            if let OperationBody::InvokeHostFunction(invoke) = &mut operation.body {
+                invoke.auth = Default::default();
+            }
+        }
+        v1.tx.operations = operations.try_into().expect("the same operations");
+        envelope
+            .to_xdr_base64(Limits::none())
+            .expect("envelope XDR")
+    }
+
     /// The example invocation with one transaction signature added.
     pub(crate) fn signed_envelope() -> String {
         use stellar_xdr::{
@@ -834,7 +866,7 @@ pub(crate) mod tests {
             (
                 "record_simulation",
                 Box::new(move |t| {
-                    ozpb_source_rpc::simulate_transaction(t, passphrase, &unsigned_envelope())
+                    ozpb_source_rpc::simulate_transaction(t, passphrase, &unauthorized_envelope())
                         .unwrap_err()
                 }),
             ),
@@ -929,6 +961,49 @@ pub(crate) mod tests {
                 leaked_raw.contains(read),
                 "the fixture did not put endpoint text in {read}'s raw error"
             );
+        }
+    }
+
+    /// From a local CLI or stdio server an endpoint's words do reach the caller, but no more of
+    /// them than say what it answered: endpoint and chain text is cut to about 200 bytes with
+    /// its control characters escaped, so a reply can neither flood the agent's context nor
+    /// drive a terminal. Checked on the raw error, as the CLI prints it, and on the verbatim
+    /// tool error; the hosted wire keeps carrying only the category (above).
+    #[test]
+    fn verbatim_rpc_errors_quote_endpoint_text_bounded_and_escaped() {
+        // About 10 KiB: a terminal escape, then a window-title escape over and over.
+        let flood = format!("\u{1b}[2J{}", "\u{1b}]0;owned\u{7}".repeat(1_000));
+        let answers = [
+            (
+                200,
+                serde_json::json!({"jsonrpc":"2.0","id":1,
+                    "error":{"code":-32000,"message":flood,"data":{"detail":flood}}}),
+            ),
+            (
+                200,
+                serde_json::json!({"jsonrpc":"2.0","id":flood,"result":{}}),
+            ),
+            (
+                200,
+                serde_json::json!({"jsonrpc":"2.0","id":1,
+                    "result":{"passphrase":flood,"protocolVersion":23}}),
+            ),
+        ]
+        .map(|(status, body)| (status, body.to_string()))
+        .into_iter()
+        .chain([(502, format!("<html>{flood}</html>"))]);
+        for (status, body) in answers {
+            for (read, run) in hosted_reads() {
+                let (url, server) = answering_once(status, body.clone());
+                let raw = run(&ozpb_source_rpc::HttpTransport::new(url));
+                server.join().unwrap();
+                let printed = raw.to_string();
+                let verbatim = rpc_tool_err(raw, RpcErrorText::Verbatim).message;
+                for text in [printed, verbatim] {
+                    assert!(text.len() <= 400, "{read}: {} bytes", text.len());
+                    assert!(!text.chars().any(char::is_control), "{read}: {text:?}");
+                }
+            }
         }
     }
 

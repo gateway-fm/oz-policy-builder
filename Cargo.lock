@@ -1319,6 +1319,8 @@ dependencies = [
  "anyhow",
  "axum",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "ozpb-api-types",
  "ozpb-domain",
  "ozpb-recorder-core",

@@ -7,6 +7,10 @@ name: publish image
 # build and checks on both architectures without logging in or pushing.
 #
 # Docker Hub credentials are scoped to release steps. PR builds use a read-only GitHub token.
+# A tag on Docker Hub can be created or moved by anyone with push access, so no step reads one to
+# decide what to publish: each platform digest is the one this attempt's own push reported, the
+# index is built from those digests and attested, and only then does the release tag move to it
+# (scripts/release-oci.sh; scripts/test-workflows.py holds the order).
 on:
   release:
     types: [published]
@@ -130,7 +134,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: exercise immutable publication recovery
+      - name: exercise publication by digest against a stand-in registry
         run: python3 -I scripts/test-release-oci.py
       - name: the release tag names the workspace version
         if: github.event_name == 'release'
@@ -164,14 +168,6 @@ jobs:
             --label "org.opencontainers.image.source=$SOURCE_URL" \
             --label "org.opencontainers.image.revision=$revision" \
             --tag ozpb-self-host:check - < "$RUNNER_TEMP/ozpb-context.tar"
-      - name: restore this run's staged images before testing
-        if: github.event_name == 'release'
-        run: |
-          set -euo pipefail
-          revision=$(git rev-parse --verify 'HEAD^{commit}')
-          suffix="$RELEASE_TAG-$ARCH-run-$GITHUB_RUN_ID"
-          bash scripts/release-oci.sh restore ozpb-self-host:check "$REPOSITORY:$suffix" "$revision" "$SOURCE_URL"
-          bash scripts/release-oci.sh restore ozpb-proxy:check "$REPOSITORY-proxy:$suffix" "$revision" "$SOURCE_URL"
       - name: TLS transport, real offline artifact reproduction and what the endpoint retains
         run: |
           set -euo pipefail
@@ -203,10 +199,20 @@ jobs:
           set -euo pipefail
           printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
           trap 'docker logout docker.io' EXIT
-          suffix="$RELEASE_TAG-$ARCH-run-$GITHUB_RUN_ID"
-          revision=$(git rev-parse --verify 'HEAD^{commit}')
-          bash scripts/release-oci.sh stage ozpb-self-host:check "$REPOSITORY:$suffix" "$revision" "$SOURCE_URL"
-          bash scripts/release-oci.sh stage ozpb-proxy:check "$REPOSITORY-proxy:$suffix" "$revision" "$SOURCE_URL"
+          # Tags of this attempt alone: a tag already there is overwritten by this push, or the
+          # push fails where tags are immutable. The digest kept is the one the push reported.
+          suffix="$RELEASE_TAG-$ARCH-run-$GITHUB_RUN_ID-attempt-$GITHUB_RUN_ATTEMPT"
+          mkdir "$RUNNER_TEMP/image-digests"
+          bash scripts/release-oci.sh stage ozpb-self-host:check "$REPOSITORY:$suffix" > "$RUNNER_TEMP/image-digests/api"
+          bash scripts/release-oci.sh stage ozpb-proxy:check "$REPOSITORY-proxy:$suffix" > "$RUNNER_TEMP/image-digests/proxy"
+      - name: hand the pushed digests to publishing
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-digests-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image-digests
+          if-no-files-found: error
+          retention-days: 1
 
   publish:
     name: publish multi-architecture images
@@ -234,7 +240,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: promote the exact staged platform digests
+      - name: nothing is in the way of the downloads
+        run: test ! -e image-digests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-digests-amd64-attempt-${{ github.run_attempt }}
+          path: image-digests/amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-digests-arm64-attempt-${{ github.run_attempt }}
+          path: image-digests/arm64
+      - name: index exactly the platform digests this attempt pushed
         id: index
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -243,8 +259,11 @@ jobs:
           set -euo pipefail
           printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
           trap 'docker logout docker.io' EXIT
-          api_digest=$(bash scripts/release-oci.sh promote "$REPOSITORY" "$RELEASE_TAG" "$GITHUB_RUN_ID")
-          proxy_digest=$(bash scripts/release-oci.sh promote "$REPOSITORY-proxy" "$RELEASE_TAG" "$GITHUB_RUN_ID")
+          suffix="$RELEASE_TAG-index-run-$GITHUB_RUN_ID-attempt-$GITHUB_RUN_ATTEMPT"
+          api_digest=$(bash scripts/release-oci.sh index "$REPOSITORY" "$REPOSITORY:$suffix" \
+            "$(cat image-digests/amd64/api)" "$(cat image-digests/arm64/api)")
+          proxy_digest=$(bash scripts/release-oci.sh index "$REPOSITORY-proxy" "$REPOSITORY-proxy:$suffix" \
+            "$(cat image-digests/amd64/proxy)" "$(cat image-digests/arm64/proxy)")
           {
             echo "api_name=$REPOSITORY"
             echo "api_digest=$api_digest"
@@ -263,10 +282,31 @@ jobs:
           subject-digest: ${{ steps.index.outputs.proxy_digest }}
           push-to-registry: false
           create-storage-record: false
+      # Only after both attestations exist. A release tag an earlier attempt already moved is kept
+      # only if this workflow attested what it names for this commit and tag.
+      - name: move the release tags to the attested indexes
+        id: promote
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          API_DIGEST: ${{ steps.index.outputs.api_digest }}
+          PROXY_DIGEST: ${{ steps.index.outputs.proxy_digest }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
+          trap 'docker logout docker.io' EXIT
+          revision=$(git rev-parse --verify 'HEAD^{commit}')
+          api=$(bash scripts/release-oci.sh promote "$REPOSITORY" "$RELEASE_TAG" "$API_DIGEST" "$revision")
+          proxy=$(bash scripts/release-oci.sh promote "$REPOSITORY-proxy" "$RELEASE_TAG" "$PROXY_DIGEST" "$revision")
+          {
+            echo "api=$REPOSITORY@$api"
+            echo "proxy=$REPOSITORY-proxy@$proxy"
+          } >> "$GITHUB_OUTPUT"
       - name: record the immutable references
         env:
-          API: ${{ steps.index.outputs.api_name }}@${{ steps.index.outputs.api_digest }}
-          PROXY: ${{ steps.index.outputs.proxy_name }}@${{ steps.index.outputs.proxy_digest }}
+          API: ${{ steps.promote.outputs.api }}
+          PROXY: ${{ steps.promote.outputs.proxy }}
         run: |
           {
             echo "### Images for $RELEASE_TAG"

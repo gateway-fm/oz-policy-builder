@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { request } from 'node:http';
+import { connect as connectTcp } from 'node:net';
 import test from 'node:test';
 import { AgentHandoff } from '../server/agent-handoff.mjs';
 import { createWalletServer } from '../server/http.mjs';
@@ -129,16 +130,70 @@ test('a caller without a valid pairing code cannot observe that the wallet is bu
     'a busy answer does not use up the code');
 });
 
-test('the draft capability is checked before native body capacity', async t => {
-  const f = await fixture(t); const { capability } = await f.connect(); const port = f.server.address().port;
-  let arrived = 0; const all = new Promise(resolve => f.server.on('request', () => { if (++arrived === 4) resolve(); }));
-  for (let i = 0; i < 4; i++) {
-    const stalled = request({ hostname: '127.0.0.1', port, path: '/agent/connect', method: 'POST',
-      headers: { host: `127.0.0.1:${port}`, 'content-type': 'application/json', 'content-length': 1000 } });
+/** Opens `count` agent requests on `path` that send one byte of a 1000-byte body and stop; resolves once all have arrived. */
+async function stall(t, f, path, count, headers = {}) {
+  const port = f.server.address().port;
+  let arrived = 0; const all = new Promise(resolve => f.server.on('request', () => { if (++arrived === count) resolve(); }));
+  for (let i = 0; i < count; i++) {
+    const stalled = request({ hostname: '127.0.0.1', port, path, method: 'POST',
+      headers: { host: `127.0.0.1:${port}`, 'content-type': 'application/json', 'content-length': 1000, ...headers } });
     stalled.on('error', () => {}); t.after(() => stalled.destroy()); stalled.write('{');
   }
   await all;
+}
+
+test('the draft capability is checked before native body capacity', async t => {
+  const f = await fixture(t); const { capability } = await f.connect();
+  await stall(t, f, '/agent/proposal', 4, { authorization: `Bearer ${capability}` });
   assert.equal(answer(await f.deliver('d'.repeat(64), JSON.stringify(f.proposal))).reason, 'connection_unavailable');
   assert.deepEqual(answer(await f.deliver(capability, JSON.stringify(f.proposal))),
     { http: 429, error: 'agent request capacity reached', reason: 'capacity' });
+});
+
+test('pairing attempts that never finish their bodies leave the paired agent its delivery capacity', async t => {
+  const f = await fixture(t); const { capability } = await f.connect();
+  await stall(t, f, '/agent/connect', 8);
+  assert.equal(answer(await f.deliver(capability, JSON.stringify(f.proposal))).http, 200);
+});
+
+test('a request whose body breaks HTTP framing loses its connection and holds no agent capacity', async t => {
+  const f = await fixture(t); const port = f.server.address().port;
+  const closed = [];
+  for (let i = 0; i < 4; i++) {
+    const arrived = new Promise(resolve => f.server.once('request', resolve));
+    // Half-open, as a client that never closes its side: only the server can end this connection.
+    const socket = connectTcp({ host: '127.0.0.1', port, allowHalfOpen: true });
+    socket.on('error', () => {}); socket.resume(); t.after(() => socket.destroy());
+    socket.write(`POST /agent/connect HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\n`
+      + 'Transfer-Encoding: chunked\r\n\r\n1\r\n{\r\n');
+    await arrived;
+    closed.push(new Promise(resolve => socket.once('end', resolve)));
+    socket.write('not-a-chunk-size\r\n');
+  }
+  await Promise.all(closed);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(answer(await f.send('/agent/connect', { pairingCode: f.pairing.pairingCode })).http, 200);
+});
+
+test('a connection has 10 s to deliver its request, also once the server is closing; a delivered request is answered however long it takes', async t => {
+  const f = await fixture(t); const port = f.server.address().port;
+  let arrivals = 0; const arrived = new Promise(resolve => f.server.on('request', () => { if (++arrivals === 2) resolve(); }));
+  // Half-open, as a client that never closes its side: only the server can end this connection.
+  const socket = connectTcp({ host: '127.0.0.1', port, allowHalfOpen: true });
+  socket.on('error', () => {}); socket.resume(); t.after(() => socket.destroy());
+  await new Promise(resolve => socket.once('connect', resolve));
+  const started = Date.now();
+  const ended = new Promise(resolve => { const done = () => resolve(Date.now() - started); socket.once('end', done); socket.once('close', done); });
+  socket.write(`POST /agent/connect HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\n`
+    + 'Content-Length: 1000\r\n\r\n{');
+  // A browser request that arrives whole and whose action takes longer than 10 s to answer.
+  const answered = f.browser('slow'); answered.catch(() => {});
+  await arrived;
+  // As a backend told to stop does: Node stops checking its own request timeouts here.
+  f.server.close();
+  const after = await Promise.race([ended, new Promise(resolve => setTimeout(() => resolve(null), 13_000))]);
+  assert.ok(after !== null && after >= 9_900, `the stalled connection ended after ${after ?? 'more than 13000'} ms`);
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, 10_500 - (Date.now() - started))));
+  f.release();
+  assert.equal((await answered).status, 200, 'the delivered request is answered after more than 10 s');
 });

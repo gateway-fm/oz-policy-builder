@@ -96,9 +96,10 @@ async fn enforce_http_security(
     if !security.quota.admit() {
         return (StatusCode::TOO_MANY_REQUESTS, "request quota exceeded").into_response();
     }
-    // rmcp reads the body itself with an unbounded collect, and axum's `DefaultBodyLimit` only
-    // configures axum's own extractors, so the bound is applied here. rmcp buffers the whole
-    // body anyway; buffering it here first is bounded by the same limit.
+    // The bound is applied here, behind authentication, the quota, a reader slot and a deadline;
+    // axum's `DefaultBodyLimit` configures only axum's own extractors. rmcp buffers the whole
+    // body again and bounds that read itself, with the same limit (`serve` passes it on), so
+    // buffering it here first is bounded by the same limit.
     let Ok(reader) = security.body_readers.try_acquire() else {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -264,6 +265,24 @@ where
     }
 }
 
+/// What a session's keep-alive allows beyond one build: the rest of the call around it (the
+/// worker launcher's startup and cleanup grace, toolchain probes, RPC reads).
+const SESSION_IDLE_MARGIN: Duration = Duration::from_secs(300);
+
+/// The session store a hosted server uses. rmcp closes a session that exchanges no message for
+/// its keep-alive (five minutes by default), and closing it cancels the request's build. A tool
+/// call that builds sends nothing until it answers, for up to `build_timeout`, so the keep-alive
+/// is that timeout plus [`SESSION_IDLE_MARGIN`]: a session stays open through a build of the
+/// operator's timeout and still ends once its client has gone.
+fn session_manager(
+    build_timeout: Duration,
+) -> rmcp::transport::streamable_http_server::session::local::LocalSessionManager {
+    let mut sessions =
+        rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default();
+    sessions.session_config.keep_alive = Some(build_timeout.saturating_add(SESSION_IDLE_MARGIN));
+    sessions
+}
+
 /// Serve the MCP handler over streamable HTTP. Refuses to start without a bearer token, an RPC
 /// allowlist, and limits that fit the machine.
 pub(crate) async fn serve(
@@ -272,9 +291,7 @@ pub(crate) async fn serve(
     rpc_sources: Arc<std::collections::BTreeMap<String, ozpb_toolkit::RpcSource>>,
     build_config: ozpb_toolkit::BuildConfig,
 ) -> anyhow::Result<()> {
-    use rmcp::transport::streamable_http_server::{
-        session::local::LocalSessionManager, StreamableHttpService,
-    };
+    use rmcp::transport::streamable_http_server::StreamableHttpService;
 
     let allowed_hosts = env_var("OZPB_HTTP_ALLOWED_HOSTS")?;
     let (socket, hosts) = listen_policy(addr, allowed_hosts.as_deref())?;
@@ -292,12 +309,14 @@ pub(crate) async fn serve(
         .unwrap_or(1);
     let limits = hosted_limits(env_var, build_config, available_cpus)?;
     require_build_isolation(env_var, &limits.build_config)?;
+    let max_body_bytes = limits.max_body_bytes;
     let security = HttpSecurity::new(
         &bearer,
         RequestQuota::per_minute(limits.requests_per_minute),
-        limits.max_body_bytes,
+        max_body_bytes,
     );
     let build_config = limits.build_config;
+    let sessions = session_manager(build_config.timeout);
 
     let ct = tokio_util::sync::CancellationToken::new();
     let service = StreamableHttpService::new(
@@ -308,12 +327,15 @@ pub(crate) async fn serve(
             build_config,
             limits.tool_limits,
         )?,
-        LocalSessionManager::default().into(),
+        sessions.into(),
         rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default()
             .with_allowed_hosts(hosts)
             // Native MCP clients send no Origin; any browser origin is refused (403), as the
             // proxy does, also where an ingress stands in for it.
-            .with_allowed_origins([REFUSE_EVERY_ORIGIN]),
+            .with_allowed_origins([REFUSE_EVERY_ORIGIN])
+            // rmcp refuses a body over its own bound, 4 MiB unless set, so it must be the
+            // operator's: otherwise a body the guard admitted is refused after it was read.
+            .with_max_request_body_bytes(max_body_bytes),
     );
     let router = guard(
         axum::Router::new().nest_service(MCP_PATH, service),
@@ -326,13 +348,91 @@ pub(crate) async fn serve(
         listener.local_addr()?
     );
     let ct2 = ct.clone();
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
-            let _ = tokio::signal::ctrl_c().await;
-            ct2.cancel();
-        })
-        .await?;
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        ct2.cancel();
+    });
+    accept_connections(listener, router, HEADER_READ_TIMEOUT, ct).await;
     Ok(())
+}
+
+/// How long a client has to send a complete request head: the request line and every header.
+/// It runs from the moment the connection is ready for a request, at accept and again after each
+/// response, so a connection that opens and sends nothing, or stops part way through its head,
+/// holds its socket and task for this long and no longer. hyper's own default, which it applies
+/// only when it has a timer.
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Accept and serve HTTP/1.1 connections until `shutdown`, then stop accepting and let each open
+/// connection finish its current request.
+///
+/// This is what `axum::serve` does, except that each connection gets hyper's timer, so the
+/// request-head deadline is enforced: `axum::serve` sets no timer, and hyper drops a deadline it
+/// has no timer to enforce. The bearer check, the quotas and the body bound apply to each request
+/// as before, in the router.
+async fn accept_connections(
+    listener: tokio::net::TcpListener,
+    router: axum::Router,
+    header_read_timeout: Duration,
+    shutdown: tokio_util::sync::CancellationToken,
+) {
+    let mut connections = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => break,
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => {
+                    connections.spawn(serve_connection(
+                        stream,
+                        router.clone(),
+                        header_read_timeout,
+                        shutdown.clone(),
+                    ));
+                }
+                Err(error) => accept_failed(error).await,
+            },
+            // Reap finished connections as they end, so the set holds only open ones.
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    }
+    drop(listener);
+    while connections.join_next().await.is_some() {}
+}
+
+async fn serve_connection(
+    stream: tokio::net::TcpStream,
+    router: axum::Router,
+    header_read_timeout: Duration,
+    shutdown: tokio_util::sync::CancellationToken,
+) {
+    let mut builder = hyper::server::conn::http1::Builder::new();
+    builder
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(header_read_timeout);
+    let connection = builder.serve_connection(
+        hyper_util::rt::TokioIo::new(stream),
+        hyper_util::service::TowerToHyperService::new(router),
+    );
+    tokio::pin!(connection);
+    tokio::select! {
+        // A connection ends with an error when its client misbehaves, the deadline included;
+        // that ends this connection only.
+        _ = connection.as_mut() => return,
+        () = shutdown.cancelled() => connection.as_mut().graceful_shutdown(),
+    }
+    let _ = connection.await;
+}
+
+/// An accept error about one connection is that connection's; anything else, such as running out
+/// of file descriptors, pauses accepting for a second rather than spinning, as `axum::serve` does.
+async fn accept_failed(error: std::io::Error) {
+    use std::io::ErrorKind;
+    if !matches!(
+        error.kind(),
+        ErrorKind::ConnectionRefused | ErrorKind::ConnectionAborted | ErrorKind::ConnectionReset
+    ) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }
 
 /// An origin no browser sends: listing only it makes rmcp refuse every request that carries an
@@ -472,6 +572,84 @@ mod tests {
             .await
             .expect("infallible router")
             .status()
+    }
+
+    /// The request-head deadline, measured on a listener: a client that never sends its request
+    /// head, or stops part way through it, keeps its connection until the deadline and is
+    /// disconnected once it passes, and one that sends a complete request in time is answered.
+    #[tokio::test]
+    async fn a_connection_whose_request_head_never_arrives_is_closed_at_the_deadline() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let address = listener.local_addr().expect("address");
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let server = tokio::spawn(accept_connections(
+            listener,
+            guarded(10, 1024),
+            Duration::from_secs(1),
+            shutdown.clone(),
+        ));
+
+        let silent = tokio::net::TcpStream::connect(address)
+            .await
+            .expect("connect");
+        let mut partial = tokio::net::TcpStream::connect(address)
+            .await
+            .expect("connect");
+        partial
+            .write_all(format!("POST {MCP_PATH} HTTP/1.1\r\nhost: localhost\r\n").as_bytes())
+            .await
+            .expect("write");
+        let mut stalled = [("silent", silent), ("partial", partial)];
+        for (name, stream) in &mut stalled {
+            let mut byte = [0u8; 1];
+            let early =
+                tokio::time::timeout(Duration::from_millis(100), stream.read(&mut byte)).await;
+            assert!(
+                early.is_err(),
+                "{name}: the connection stays open until the deadline"
+            );
+        }
+        for (name, stream) in &mut stalled {
+            let mut rest = Vec::new();
+            let closed =
+                tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut rest)).await;
+            assert!(
+                closed.is_ok(),
+                "{name}: the connection must be closed once the head deadline passes"
+            );
+        }
+
+        let mut prompt = tokio::net::TcpStream::connect(address)
+            .await
+            .expect("connect");
+        prompt
+            .write_all(
+                format!(
+                    "POST {MCP_PATH} HTTP/1.1\r\nhost: localhost\r\n\
+                     authorization: Bearer {TOKEN}\r\ncontent-length: 0\r\n\
+                     connection: close\r\n\r\n"
+                )
+                .as_bytes(),
+            )
+            .await
+            .expect("write");
+        let mut response = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), prompt.read_to_end(&mut response))
+            .await
+            .expect("a complete head in time is answered")
+            .expect("read");
+        assert!(
+            response.starts_with(b"HTTP/1.1 200"),
+            "{}",
+            String::from_utf8_lossy(&response)
+        );
+
+        shutdown.cancel();
+        server.await.expect("the listener stops at shutdown");
     }
 
     #[tokio::test]
@@ -681,6 +859,22 @@ mod tests {
             .err()
             .expect("zero build slots");
         assert!(error.to_string().contains("must be positive"), "{error}");
+    }
+
+    /// rmcp closes a session that exchanges no message for its keep-alive, and a tool call that
+    /// builds sends nothing until it answers; closing the session cancels the build. The
+    /// keep-alive therefore outlasts the longest build the operator allows, by a fixed margin
+    /// for the rest of the call.
+    #[test]
+    fn a_session_stays_open_through_a_build_of_the_configured_timeout() {
+        for seconds in [600, 1, 3_600] {
+            let build_timeout = Duration::from_secs(seconds);
+            assert_eq!(
+                session_manager(build_timeout).session_config.keep_alive,
+                Some(build_timeout + Duration::from_secs(300)),
+                "a build timeout of {seconds} s"
+            );
+        }
     }
 
     #[test]

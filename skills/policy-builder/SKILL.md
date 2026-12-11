@@ -24,14 +24,18 @@ conversation's language, keep the card labels below in English and ask for the w
 ## Record the authorization
 
 Ask for one of these inputs: a recent executed transaction hash, an unsigned transaction
-envelope to simulate, a raw-XDR evidence document, or an existing `RecordingBundle`.
-Use `record_transaction` for a hash and `record_simulation` for an envelope. Use
-`import_recording` only for the raw-XDR document; its input requires
-`network_passphrase`, `envelope_xdr_base64`, and `successful`, with optional result XDR,
-result metadata, ledger, and timestamp. If the user already has a `RecordOutput.bundle` or
-`RecordingBundle`, put that bundle directly in `SynthesizeInput.bundles`; do not import it
-again. Synthesis verifies the bundle's internal consistency and lowers any claimed RPC
-trust to `self_supplied`. The recording tools read through the RPC source the server's
+envelope to simulate (before any authorization entry: one that already carries entries is
+refused), or an existing `RecordingBundle` from those tools.
+Use `record_transaction` for a hash and `record_simulation` for an envelope; both read the
+account's code from the ledger, which synthesis needs. A raw-XDR evidence document goes to
+`import_recording`, whose input requires `network_passphrase`, `envelope_xdr_base64`, and
+`successful`, with optional result XDR, result metadata, ledger, and timestamp. Its recording
+can be shown to the user, but it carries no observation of the account's code, so synthesis
+refuses it with `E_INCOMPATIBLE_ACCOUNT`; for a transaction past retention, ask for an
+unsigned envelope of the same call to simulate. If the user already has a
+`RecordOutput.bundle` or `RecordingBundle`, put that bundle directly in
+`SynthesizeInput.bundles`; do not import it again. Synthesis verifies the bundle's internal
+consistency and lowers any claimed RPC trust to `self_supplied`. The recording tools read through the RPC source the server's
 operator configured: with neither `rpc_source` nor `rpc_url` they use it (the development
 server's only source is `testnet`), so do not ask the user for an endpoint or a network. If
 the server configures several sources, its refusal lists them; ask which one. Pass `rpc_url`,
@@ -39,8 +43,7 @@ with its `network_passphrase`, only when the user asks for another endpoint, and
 a trust root on the user's behalf. A simulation is proposed
 behavior, not an executed transaction. A raw-XDR import with result XDR can be labeled
 `self_supplied` when the result agrees with the claimed outcome; without result XDR it is
-`incomplete` and cannot drive synthesis. Treat a server refusal as a refusal and explain
-what evidence is missing.
+`incomplete`. Treat a server refusal as a refusal and explain what evidence is missing.
 
 A grant that may be handed to the user's wallet must come from `record_transaction` on the
 wallet account's confirmed transaction: the wallet records it again by that hash, and RPC
@@ -134,11 +137,15 @@ the address, ledger, name, and limits with the user's choices before calling the
   between 1 and the number of distinct delegates.
 - `valid_until_ledger` is a ledger sequence or `null`. For `null`, set
   `no_expiry_acknowledged` to `true` only after the user explicitly accepts no expiry. An
-  expiry together with the acknowledgement is refused as contradictory.
+  expiry together with the acknowledgement is refused as contradictory, except an expiry that
+  does not end in practice: more than 3,110,400 ledgers (about 180 days) after the newest
+  ledger in the recording, or `4294967295`. Synthesis asks the no-expiry question for that one
+  too, and the acknowledgement answers it.
 - `max_calls` is a positive integer or `null`. For `null`, set
   `unlimited_calls_acknowledged` to `true` only after the user explicitly accepts unlimited
   calls (high blast radius); without it synthesis refuses with `E_NEEDS_DECISION`. A cap
-  together with the acknowledgement is refused as contradictory.
+  together with the acknowledgement is refused as contradictory, except `4294967295`, which
+  caps nothing in practice and needs the acknowledgement.
 - Each `widenings` entry identifies an observed contract, function, and zero-based argument
   index. Its bound is `{"range_i128":{"min":"0","max":"100"}}` (both ends, inclusive),
   `{"le_i128":{"max":"100"}}`, `{"ge_i128":{"min":"100"}}`, or `"any_value"`; numeric bounds
@@ -374,7 +381,8 @@ Reply "confirm" to hand off exactly this grant, or tell me what to change.
   adapter-derived. An adapter derives `any_value` for a caller-chosen argument such as a swap
   deadline; its provenance names the adapter but carries no blast-radius field, and accepting
   any value is still a high-blast-radius decision. Name the argument and the adapter. Also list
-  every widening the user rated `high`, no expiry, and no call cap.
+  every widening the user rated `high`, no expiry, and no call cap, including an expiry or cap
+  the user acknowledged as one.
 - **Dry-run layers** names all four layers. Before deployment the reference layer reads what
   `reference_suite` reported (whether every case agrees, any missing or permit-only class, any
   unmodeled reviewed policy), labelled as `reference_suite`, not as a layer status; the other

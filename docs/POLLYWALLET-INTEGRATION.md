@@ -78,7 +78,30 @@ The Vite development server binds to `127.0.0.1:3000`, with a same-origin proxy 
 `127.0.0.1:4318` instead, for a build made for mainnet only; see [Mainnet sessions](#mainnet-sessions). Open the UI through
 `http://localhost:3000`: Chrome requires the `localhost` domain for WebAuthn registration
 and rejects the numeric IP as a relying-party domain.
-Open the backend's session launch URL. Its bearer credential is read once from the fragment,
+
+A browser resolves `localhost` to `[::1]` too and tries it first, so both page servers also hold
+`[::1]:3000`: a plugin registered first in `vite.config.ts`
+(`src/policy-builder/client/loopback-guard.mjs`) binds it before Vite listens, once per process (a
+restart keeps it), and hands each connection to the server that is listening: in a restart, the new
+one once it listens, and the old one still if the restart fails. The backend never prints its
+session launch URL. It writes it, mode `0600`, to `.ozpb-wallet-launch/<network>.url` in the
+operator's home directory (the directory `0700`; a directory or file that is a symbolic link,
+another user's, open to group or others, or under a directory another user can write is refused)
+and removes it as soon as it is told to stop (Ctrl+C or `SIGTERM`), while it may still finish
+requests. A backend that is killed, or whose terminal closes, leaves the file: the page server may
+then print that ended session's URL, until the next backend's URL replaces it. The page server
+prints the URL in its own terminal, once, and only while it holds both `127.0.0.1:3000` and
+`[::1]:3000` (on a host without an IPv6 loopback, `127.0.0.1:3000` alone); a restarted backend's
+newer URL is printed when it appears.
+Start the backend and the page server in either order. A page server that refuses to start
+because another process holds `[::1]:3000` or `127.0.0.1:3000` names the address: open no URL from
+elsewhere, find that process (`lsof -nP -iTCP:3000 -sTCP:LISTEN`), stop it and start the page
+server again. On Linux, Vite may warn that port 3000 "is in use on a wildcard address"; that is the
+page server's own `[::1]` listener. A page-server restart or stop ends the session: close the tab
+and restart the backend. Processes of the operator's own OS user are trusted, as for the key files:
+they can read the launch file.
+
+Open the session URL the page server prints. Its bearer credential is read once from the fragment,
 removed from browser history, and held only in memory. A page reload requires a fresh launch
 URL; the credential is not stored in local storage or sent in a query string.
 
@@ -122,13 +145,20 @@ this reason says `rpc_too_slow` where the backend can tell.
 
 Set the minimum registry version to the operator's accepted rollback floor. Optional
 `stellarBinary`, `cargoHome`, `rustupHome`, and `buildCacheDir` fields select existing local
-toolchain paths; the cache directory also requires mode `0700`. Optional `nativeExecutable`
-names the operator-built `ozpb-execution-runtime` binary; without it both local execution checks
-are unavailable. Optional `liveHelper` names the contract ID of the deployed atomic live helper
+toolchain paths; the cache directory also requires mode `0700`. The CLI finds every build tool
+the configuration does not name through the backend's `PATH`: `stellar` when `stellarBinary` is
+not set, and always `cargo`, `rustc` and the tools they run in turn, such as the host linker. The
+backend neither checks nor copies those. They build the policy the owner reviews and deploys, so
+they are part of the operator's trusted environment, as the OS account the backend runs as is:
+whoever can change one of them, or the `PATH`, can change what is built. On mainnet, set
+`stellarBinary` to a private copy of the Stellar CLI, so the session builds with the one checked
+and copied at startup. Optional `nativeExecutable` names the operator-built
+`ozpb-execution-runtime` binary; without it both local execution checks are unavailable.
+Optional `liveHelper` names the contract ID of the deployed atomic live helper
 (see [Testnet deployment](ATOMIC-LIVE-HELPER.md#testnet-deployment)); without it the
 live-enforcement layer is unavailable. The backend never trusts that ID: it reads the helper's code
 back and requires the reviewed hash before every check. The CLI and optional Stellar and native binaries must be executable regular files. Configuration, registry and executable paths cannot
-be symlinks or writable by other users. Each containing directory must belong to the operator or root and deny group and other writes. Root-owned sticky temporary directories can contain an operator-owned child. These checks cover Unix owners and mode bits. When access-control lists are enabled, check that they give no other user write or delete-child access to these paths. Install private copies under the operator’s home if a shared package-manager directory has broader permissions. At startup the wallet copies the CLI and any configured Stellar and native programs into a private directory for that session. Restart after upgrading a binary. The wallet records through its private named RPC source file, keeping endpoint credentials out of process arguments. Keep the work root on a filesystem that allows program execution and supports directory fsync so the wallet can persist journal entries before releasing authorizations or sending transactions. Stop the previous backend and let in-flight submissions finish before restarting against the same work root. Recovery reads earlier sessions when the backend starts. Arbitrary environment overrides are refused, builds
+be symlinks or writable by other users. Each containing directory must belong to the operator or root and deny group and other writes. Root-owned sticky temporary directories can contain an operator-owned child. These checks cover Unix owners and mode bits. When access-control lists are enabled, check that they give no other user write or delete-child access to these paths. Install private copies under the operator’s home if a shared package-manager directory has broader permissions: Homebrew's `bin` entries, for one, are links into its group-writable prefix. A refusal at startup names the link and the path it resolves to, or the directory that refused the path. At startup the wallet records its process ID in the session directory (`backend.pid`), copies the CLI and any configured Stellar and native programs into a private directory for that session (`programs` in its session directory), and removes the copies when it stops. A backend that was killed leaves them; the next backend removes them from the work root's other sessions once it holds its port and no process with the recorded ID runs (a backend told to stop gives up its port at once but runs until its requests end), and keeps the sessions themselves. A session without that record counts as stopped. Restart after upgrading a binary. The wallet records through its private named RPC source file, keeping endpoint credentials out of process arguments. Keep the work root on a filesystem that allows program execution and supports directory fsync so the wallet can persist journal entries before releasing authorizations or sending transactions. Stop the previous backend and let in-flight submissions finish before restarting against the same work root. Recovery reads earlier sessions when the backend starts. Arbitrary environment overrides are refused, builds
 run offline, and HTTP requests cannot select these settings.
 
 From the toolkit checkout:
@@ -137,8 +167,8 @@ From the toolkit checkout:
 node wallet/server/main.mjs --config /absolute/path/operator.json
 ```
 
-In the applied Pollywallet checkout, run `pnpm dev`, then open the one-time session URL
-printed by the backend. The equivalent backend entrypoint in that checkout is
+In the applied Pollywallet checkout, run `pnpm dev`, then open the one-time session URL it
+prints; the backend prints none (see above). The equivalent backend entrypoint in that checkout is
 `node src/policy-builder/server/main.mjs --config /absolute/path/operator.json`.
 Startup reads `getNetwork` once and refuses, with the reason on standard error, an endpoint that
 serves another network than `network` or a protocol other than 30. It does not fund an account,
@@ -216,13 +246,19 @@ VITE_OZPB_NETWORK=mainnet pnpm build
 VITE_OZPB_NETWORK=mainnet pnpm exec vite preview
 ```
 
+`vite preview` prints the mainnet session URL as the development server prints the testnet one,
+from the launch file of the network its build recorded.
+
 The mainnet backend listens on `127.0.0.1:4318`, which only the preview server proxies to, and only
 for a build made for mainnet: every build writes the network it was made for into its client output
 (`ozpb-build-network.txt`, from the same resolved env its `import.meta.env` is made from), and the
 preview proxy forwards only when that record says exactly `mainnet`, whatever the shell running
 `vite preview` sets. The development server proxies to the testnet port alone, and the page itself
-refuses a mainnet launch URL unless it is a production build made with `VITE_OZPB_NETWORK=mainnet`
-(and a testnet one in a mainnet build). A mainnet build serves the Policy Builder alone: it shows no upstream navigation,
+refuses a mainnet launch URL unless it was built by `vite build` with `VITE_OZPB_NETWORK=mainnet`
+(and a testnet one in a mainnet build). Run with `NODE_ENV=production`, the development server
+reports `import.meta.env.DEV` false and `PROD` true too, so the page also requires the marker only a
+build defines (`import.meta.env.OZPB_PRODUCTION_BUILD`, from the same plugin that writes the
+network record), which the development server never has. A mainnet build serves the Policy Builder alone: it shows no upstream navigation,
 refuses every other route, and the upstream server functions that sign, relay, deploy or store
 refuse before they do anything. What the overlay takes from upstream, and what a mainnet session
 does with each:
@@ -253,6 +289,7 @@ an installation through, as the [mainnet install runbook](MAINNET-INSTALL.md) la
   "buildJobs": 2,
   "buildTimeoutSecs": 600,
   "nativeExecutable": "/absolute/path/ozpb-execution-runtime",
+  "stellarBinary": "/absolute/path/private-bin/stellar",
   "feePayerKeyPath": "/absolute/path/fee-payer.key",
   "delegateKeyPath": "/absolute/path/delegate.key",
   "maxFeeStroops": 10000000,
@@ -263,9 +300,11 @@ an installation through, as the [mainnet install runbook](MAINNET-INSTALL.md) la
 }
 ```
 
-Each of these is needed for an installation: without `nativeExecutable` the account-Wasm and
-captured-target layers, without `delegateKeyPath` every layer that signs as the delegate, and
-without `liveHelper` the live layer stay unavailable, so the four-layer gate cannot pass. Leave
+Each of these but `stellarBinary` is needed for an installation: without `nativeExecutable` the
+account-Wasm and captured-target layers, without `delegateKeyPath` every layer that signs as the
+delegate, and without `liveHelper` the live layer stay unavailable, so the four-layer gate cannot
+pass. `stellarBinary` is recommended: without it the policy is built with whatever `stellar` the
+backend's `PATH` finds, unchecked ([Start the local backend](#start-the-local-backend)). Leave
 `liveHelper` out until you have deployed the helper (**The live helper** below): the backend
 refuses anything but a contract ID there. The caps shown let the policy upload through at the
 runbook's simulated figures, with a margin: the default upload cap (12 XLM) refuses an upload that
@@ -312,11 +351,22 @@ cannot spend the per-transaction cap. Such a refusal, like a cap's, signs, journ
 nothing and leaves no submission uncertain, so the session can still write: an account creation, a
 policy deployment or an installation refused before anything was signed can be confirmed again once
 the account is funded (the installation once the entry released for it has expired). Nothing
-already done is paid for twice: a deployment whose upload had returned does not upload the code
+already done is paid for twice: a deployment whose upload was confirmed does not upload the code
 again, and its new preview finds the code stored and leaves the upload out of the session cap and
 the account check. If that code becomes unavailable before confirmation, the wallet requires a
 new upload preview and consent. An account creation whose verifier had been created reuses it once it reads
-back with the pinned code (the verifier holds no credential; the account's signer names it). The sample transfer is
+back with the pinned code from a node at or past its creation (the verifier holds no credential; the
+account's signer names it); until then the try is refused before anything is sent, and no second
+verifier is created. Uploaded
+code and a created contract are read back from a node at or past the ledger that included them, asked
+again a few times while the node lags. A deployment whose upload still does not read back can be
+confirmed again and does not upload the code twice. A verifier or policy that still does not read back is kept
+for the session: confirming the account creation or the deployment again reads that contract back
+instead of creating another, and the code the deployment uploaded is looked up only from a node at
+or past that upload, so a lagging node cannot have it uploaded again. An account that does not read
+back leaves account creation spent for the session, since another try could name another passkey
+and create a second account: inspect the journal's confirmed `deploy-account` entry before
+creating one in a new session. The sample transfer is
 attempted once per session, whatever the cause. The key is held only in the backend's memory; it is not printed, logged, returned to the browser or written to the journal.
 It is only the source and fee payer of the backend's transactions, never a signer on an account:
 before it signs an envelope the backend refuses one whose authorization entries name it, carry
@@ -384,8 +434,9 @@ evidence names the holder by the funding model (`agent_key_from_operator_file`, 
 secret seed, checked like the fee payer's and never its key). The account-Wasm, captured-target and
 live checks, three of the four layers, sign as the delegate, and the one use of the grant is the
 delegate's transaction. The live check's delegate signature is a real mainnet authorization until
-its expiry ledger, 12 ledgers after the check is prepared: with the owner's signature it is a
-submittable transfer, so installation waits until that ledger has passed. With the file, the
+its expiry ledger, 12 ledgers after the latest ledger the operator's RPC endpoint reports when the
+check is prepared: with the owner's signature it is a submittable transfer, so installation waits
+until that ledger has passed. With the file, the
 wallet holds that key as its one delegate: **Create local automation delegate** returns it, a
 proposal that names it can be checked and installed, and the use step runs. Without it the
 delegate step refuses as `delegate_key_unavailable`, those checks stay unavailable, so the
@@ -712,10 +763,11 @@ candidates, show that family's 6 and 7 for the same refusals.
    `NextId`, and the candidate's installation marker for the next rule ID, which must be the one
    the review established. It reads back the delegate's classic testnet account, which must be
    signable by its master key alone, and creates it through Friendbot if it is missing. It then
-   fixes the expiry ledger N, 12 ledgers (about one minute) after the latest ledger, and returns
-   the consent statement. The window is short because installation waits until it has passed: the
-   owner has about 20 seconds to consent, and the passkey and both simulations the rest, which a
-   fast RPC (under a second a request) allows.
+   fixes the expiry ledger N, 12 ledgers (about one minute) after the latest ledger the operator
+   RPC reports, the endpoint the signatures are later sent to (**Ledger clock** below), and
+   returns the consent statement. The window is short because installation waits until it has
+   passed: the owner has about 20 seconds to consent, and the passkey and both simulations the
+   rest, which a fast RPC (under a second a request) allows.
    Nothing is signed, and nothing signable has been released.
 2. **Consent.** The browser derives the statement itself from the reviewed grant and the
    backend's inputs (helper, candidate hash, rule ID, ledgers) and shows it: both exact calls,
@@ -724,12 +776,15 @@ candidates, show that family's 6 and 7 for the same refusals.
    the rule, which gives the delegate the grant's authority until it expires (on testnet the
    backend's own key; on mainnet the agent's, which the agent holds too, as the statement says);
    none of them names the helper; all of them reach the operator's RPC endpoint inside the
-   simulation requests; and the replay check after N compares the account with the state read
-   before they existed. Consent returns the statement's SHA-256. The backend accepts it only for
-   the statement it prepared and only while at least 8 ledgers remain before N. Only then does
-   it journal the replay obligation (below) and release the unsigned owner entry with a fresh
-   nonce. The browser checks that entry is exactly the reviewed installation before the passkey
-   sees it.
+   simulation requests; that same endpoint reported the latest ledger N is counted from, and the
+   wallet checks when that ledger closed but not its number; the check's result is that
+   endpoint's simulation answer: the wallet checks that each answer is about exactly these
+   signatures, but cannot tell an answer the endpoint computed from one it wrote; and the replay
+   check after N compares the account with the state read before they existed. Consent returns
+   the statement's SHA-256. The backend accepts it only for the statement it prepared and only
+   while at least 8 ledgers remain before N. Only then does it journal the replay obligation
+   (below) and release the unsigned owner entry with a fresh nonce. The browser checks that entry
+   is exactly the reviewed installation before the passkey sees it.
 3. **Run.** The backend verifies the owner's passkey signature of that entry as for any owner
    signature (origin, challenge, user verification, full credential, owner rule). Only then does
    it mint the delegate's live capability for exactly the consented check. That capability takes
@@ -769,6 +824,12 @@ operator's own fee payer, as on mainnet, `delegate_is_agent_key_from_operator_fi
 evidence about testnet state at the simulation ledgers. Stored evidence does not age by itself; the
 [installation gate](#installation) bounds the simulation ledgers as it bounds the captured one.
 
+**Whose verdict it is.** `validateLiveCase` ties each response to the envelope the wallet sent,
+which refuses a response swapped between the cases or spliced from two. It cannot tell whether the
+endpoint ran the simulation: the response, its diagnostic events included, is data the operator's
+RPC endpoint returns, so an endpoint that writes one for the envelope decides the outcome. The
+layer records that endpoint's answer; the operator chooses the endpoint.
+
 **Replay check.** The prepared reads of `NextId`, `Count`, the rules and the installation
 marker are the state before any signature existed. At consent, before the owner entry is
 released, they are recorded with N and journaled in the session directory. While any recorded
@@ -791,7 +852,8 @@ backend machine's clock, or the step is refused and preparation reports `unavail
 a stalled node, a node serving state from before a testnet reset, and a backend host whose own
 clock is wrong. It does not check the ledger sequence: the RPC is trusted for the sequence without
 a bound. A header with a current close time and an invented sequence passes, and could put N far
-past the real ledger. The operator chooses that endpoint.
+past the real ledger. It is the endpoint the signatures are sent to, and they stay valid until the
+network reaches N. The operator chooses that endpoint.
 
 A passed live layer stays passed in the report even if a later replay check reports `changed`: the
 replay check speaks about the account, not the candidate. Installation therefore refuses unless
@@ -1107,7 +1169,9 @@ actions until an installation exists.
 
 The `live_enforcement` layer comes only from the consented [live-enforcement
 check](#live-enforcement-check), and each of its two responses must pass the validators in
-[`wallet/shared/live-enforcement.mjs`](../wallet/shared/live-enforcement.mjs). The report is
+[`wallet/shared/live-enforcement.mjs`](../wallet/shared/live-enforcement.mjs). They tie each
+response to the envelope the wallet simulated; the response is still the operator's RPC
+endpoint's answer, so the layer is that endpoint's report about the candidate. The report is
 `complete` only when all four layers passed. A complete report alone does not install anything:
 [installation](#installation) adds its own evidence-age bound, replay check and authority
 recheck.

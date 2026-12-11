@@ -452,6 +452,8 @@ pub(crate) fn build(
         if wasm.len() > MAX_WASM_BYTES || sha256(&wasm) != artifact.wasm_hash {
             return Err(unavailable());
         }
+        // The spec's outcome, not the worker's fault: reported as a local build reports it.
+        crate::refuse_undeployable(&wasm)?;
         let mut manifest =
             manifest_for(request, &wasm, artifact.toolchain).map_err(|_| unavailable())?;
         manifest.producer.build_image = Some(image);
@@ -777,6 +779,23 @@ time.sleep(30)"#;
         assert_eq!(artifact.manifest_hash, manifest.hash().unwrap());
         assert_eq!(slots.available(), 1);
         assert_eq!(run(&generated, &config).unwrap(), artifact);
+    }
+
+    /// A policy too large for the network is the spec's outcome, not a worker fault: a
+    /// disposable build reports it as the local build does, and releases its capacity.
+    #[test]
+    fn a_worker_policy_larger_than_the_network_accepts_is_a_resource_limit() {
+        let mut wasm = crate::tests::honest_wasm();
+        wasm.resize(131_073, 0);
+        let body = artifact_launcher(&wasm, crate::tests::honest_toolchain(), sha256(&wasm));
+        let (_directory, config, slots) = launcher(&body);
+        match run(&generated(), &config) {
+            Err(BuildError::ResourceLimit(message)) => {
+                assert!(message.contains("contractMaxSizeBytes"), "{message}")
+            }
+            other => panic!("an oversized worker policy was not refused for size: {other:?}"),
+        }
+        assert_eq!(slots.available(), 1);
     }
 
     #[test]

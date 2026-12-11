@@ -27,9 +27,11 @@ which is too high a bar for most developers and impossible for end users. The re
 delegation infrastructure exists but goes unused.
 
 This toolkit closes that gap with a **record-and-generate** workflow. A user (or an AI agent)
-points at a transaction they *already performed* — on-chain by hash, locally simulated, or
-imported as a raw evidence bundle — and the toolkit synthesizes a context rule plus a
-**small, validated composition of policies**. The guarantee is stated precisely:
+points at a transaction they *already performed* — on-chain by hash or locally simulated, both
+recorded through an RPC endpoint that also reads the authorizing account's code — and the
+toolkit synthesizes a context rule plus a **small, validated composition of policies**. A raw
+evidence bundle imports without the network but carries no such observation, so synthesis
+refuses it. The guarantee is stated precisely:
 **exact-by-default synthesis** (every observed argument constrained to exactly what was
 observed), followed by **exact conformance to the canonical PolicySpec** containing every
 explicit user widening and adapter-derived constraint — the **authorization-minimal** grant
@@ -1265,10 +1267,12 @@ byte-for-byte to it by the golden tests.
 **Dependency rules — enforced in CI, not by convention.** Shells depend on cores, never the
 reverse. `domain`, `recorder-core`, `policy-spec`, `synthesizer`, `evaluator`,
 `call-surface-core`, and `codegen` are `#![forbid(unsafe_code)]`, synchronous, and free of
-tokio/rmcp/reqwest. A CI job walks
-the `cargo metadata` graph and fails on forbidden edges — most importantly
-**`evaluator` ↛ `codegen`/`templates`** (differential testing is worthless if the two sides
-share logic; this guarantee must be structural, not aspirational) and **core ↛ transport**.
+tokio/rmcp/reqwest. A CI job walks the resolved `cargo metadata` graph, every feature enabled,
+from each crate a rule names (its own normal, build and dev dependencies, then the normal and
+build dependencies below them) and fails when a forbidden crate is reachable at any depth —
+most importantly **`evaluator` ↛ `codegen`/`templates`** (differential testing is worthless if
+the two sides share logic; this guarantee must be structural, not aspirational) and
+**core ↛ transport**.
 Ports & adapters, with a shape that keeps cores honestly pure: **acquisition adapters**
 (`source-rpc`, `source-bundle`, the call-surface scanner) perform acquisition and produce
 immutable, ledger-stamped `EvidenceSnapshot` values; cores are then plain functions over
@@ -1509,9 +1513,15 @@ not** — they can encode private, never-submitted intentions. Controls:
 - **Structural public/private split — a Phase 0 precondition, not a future CI rule.**
   Confidential program material and private traceability live in a separate private root
   from day one; public repositories and build contexts are *produced from* an explicit
-  allowlist (the default publication path contains only allowlisted files); CI verifies the
-  negative case — a planted sentinel file/fingerprint must fail publication — and scans
-  commit history, archives, images, fixtures, prompts, logs, and generated docs. No public
+  allowlist (the default publication path contains only allowlisted files). The publication
+  gate (`scripts/check-publication-allowlist.sh`) is the negative check. In CI it scans every
+  blob in the tested commit's history, binary files as raw bytes, for the shapes confidential
+  figures take, and a planted sentinel file and fingerprint must fail it; it refuses that scan
+  in a shallow clone. Where the private root is present, the pre-push hook also compares each
+  pushed commit with it: top-level documents by name, content and citation, the files below
+  them by content, and the files that checkouts of other repositories there track at HEAD by
+  content, except blobs already on `main` or declared in a private allow list. It does not
+  unpack archives, and it does not scan container images, hosted prompts or logs. No public
   repo, hosted prompt, or release artifact is created before this boundary exists.
 
 ---

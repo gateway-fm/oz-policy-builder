@@ -1,0 +1,39 @@
+# Daily dependency check: the pinned cargo-deny pass CI runs on every change
+# (scripts/check-licenses.sh: licences, sources and RustSec advisories over every lockfile), run
+# against the advisory and registry data of the day. An advisory published after a change merged
+# reaches no pull request, so this is where it first shows. It runs with --keep-going: every pass
+# runs and the job fails at the end, so one failing lockfile does not hide another's advisory.
+#
+# A detective control only: it blocks nothing. GitHub reports a failed scheduled run only to whoever
+# last edited the schedule below, and in a public repository it stops scheduling a workflow after
+# 60 days without repository activity (SECURITY.md, "Upstream advisories").
+name: advisories
+
+on:
+  schedule:
+    # 05:23 UTC, off the hour.
+    - cron: "23 5 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories
+  cancel-in-progress: false
+
+jobs:
+  supply-chain:
+    name: check every lockfile against current advisory and registry data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: cargo-deny (pinned)
+        run: cargo install cargo-deny --locked --version 0.20.2
+      - name: license & supply-chain gate (every pass, failing at the end)
+        run: bash scripts/check-licenses.sh --keep-going

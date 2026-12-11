@@ -49,11 +49,36 @@ function bodyBytes(request) {
   });
 }
 
+/**
+ * A connection's clock for delivering requests: at 10 s the connection is destroyed. The clock runs while
+ * the connection owes a request: from when it opens, or has had everything it sent answered, until the
+ * request it is sending has fully arrived. A request that arrives while an earlier one is being answered
+ * starts the clock again. The time the backend takes to answer is not counted.
+ */
+function deliveryClock(socket) {
+  let timer = null, open = 0, arriving = 0;
+  const pause = () => { clearTimeout(timer); timer = null; };
+  const restart = () => { pause(); if (!socket.destroyed) timer = setTimeout(() => socket.destroy(), 10_000).unref(); };
+  // Owed while a request is still arriving, and again once every request has been answered.
+  const settle = () => { if (arriving > 0) { if (!timer) restart(); } else if (open > 0) pause(); else restart(); };
+  socket.once('close', pause);
+  restart();
+  return (request, response) => {
+    open++; arriving++;
+    if (!timer) restart();
+    request.once('end', () => { arriving--; settle(); });
+    response.once('finish', () => { open--; settle(); });
+  };
+}
+
 /** Authentication, admission and redaction surround every trusted local action. */
 export function createWalletServer({ session, actions, handoff = null }) {
   const routes = Object.freeze({ ...actions });
   let busy = false;
-  let agentBodies = 0;
+  // Bodies being read, admitted apart: the paired agent's deliveries, authorized by its capability before
+  // admission, and pairing attempts, which stay unauthenticated until their body arrives. A pairing
+  // attempt never takes a delivery's place.
+  const bodies = { delivery: 0, pairing: 0 };
   const server = createServer(async (request, response) => {
     function reply(status, body) {
       if (response.destroyed || response.writableEnded) return;
@@ -83,8 +108,9 @@ export function createWalletServer({ session, actions, handoff = null }) {
       // Without the draft capability a caller learns nothing about wallet activity or content;
       // without a valid pairing code (checked below, once the body arrives) neither.
       if (!connect && !handoff.authorized(capability)) { request.resume(); refused('connection_unavailable'); return; }
-      if (agentBodies >= 4) { request.resume(); reply(429, { error: 'agent request capacity reached', reason: 'capacity' }); return; }
-      agentBodies++;
+      const admission = connect ? 'pairing' : 'delivery';
+      if (bodies[admission] >= 4) { request.resume(); reply(429, { error: 'agent request capacity reached', reason: 'capacity' }); return; }
+      bodies[admission]++;
       try {
         let body;
         try { body = parseBody(await bodyBytes(request)); } catch { refused('request_invalid'); return; }
@@ -96,7 +122,7 @@ export function createWalletServer({ session, actions, handoff = null }) {
         if (busy) { reply(409, { error: 'wallet session busy', reason: 'busy' }); return; }
         reply(200, connect ? handoff.connect(body.pairingCode) : handoff.deliver(capability, body));
       } catch (error) { refused(error instanceof AgentRefusal ? error.reason : 'unavailable'); }
-      finally { agentBodies--; }
+      finally { bodies[admission]--; }
       return;
     }
     try {
@@ -132,10 +158,20 @@ export function createWalletServer({ session, actions, handoff = null }) {
       }
     } finally { busy = false; }
   });
+  // Node checks these two only every 30 s, and not at all once close() runs: a connection that never
+  // finishes a request would keep a stopping backend running. Each connection also has its own clock.
   server.headersTimeout = 10_000;
   server.requestTimeout = 10_000;
+  const clocks = new WeakMap();
+  server.on('connection', (socket) => clocks.set(socket, deliveryClock(socket)));
+  server.on('request', (request, response) => clocks.get(request.socket)(request, response));
   server.keepAliveTimeout = 5_000;
   server.maxHeadersCount = 32;
-  server.on('clientError', (_error, socket) => socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'));
+  // Malformed or timed out: the connection is destroyed, not half-closed, so a request that never finishes
+  // its body releases what it holds instead of waiting for its client to close.
+  server.on('clientError', (_error, socket) => {
+    if (socket.writable) socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+  });
   return server;
 }

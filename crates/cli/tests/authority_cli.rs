@@ -57,6 +57,75 @@ fn run_with(command: &str, rpc_source: &str, sources: serde_json::Value, extra: 
         .expect("run CLI")
 }
 
+/// A request whose spec names a key twice is refused before anything is read, by each command
+/// that reads a spec from a request file through a reader of its own. The source is configured
+/// and answers nothing, so only the request's own text can stop the command.
+#[test]
+fn a_request_whose_spec_repeats_a_key_is_refused_before_any_read() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let root = env!("CARGO_MANIFEST_DIR");
+    let spec: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(format!("{root}/../../docs/examples/subscription-spec.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let sources_file = directory.path().join("sources.json");
+    std::fs::write(
+        &sources_file,
+        serde_json::json!({"testnet": {"rpc_url": "https://rpc.invalid", "network_passphrase": TESTNET}})
+            .to_string(),
+    )
+    .unwrap();
+    for command in ["check-policy-call-surface", "check-against-policy"] {
+        let mut request = serde_json::json!({
+            "spec": spec,
+            "rule_index": 0,
+            "binding_set": {"schema": "policy-binding-set/v1", "spec_hash": "00",
+                            "network_id": spec["network_id"], "bindings": []},
+            "signed_registry_snapshot": {},
+            "account_address": spec["smart_account"]["address"],
+            "network_id": spec["network_id"],
+            "rpc_source": "testnet"
+        });
+        if command == "check-against-policy" {
+            request["installed_context_rule_id"] = 42.into();
+            request["candidate_signers"] = serde_json::json!([]);
+            request["invocation"] = serde_json::json!({
+                "contract": spec["rules"][0]["context"]["contract"],
+                "fn_name": "transfer",
+                "args": []
+            });
+        }
+        let text = request.to_string();
+        let marker = "\"valid_until\":{";
+        assert_eq!(text.matches(marker).count(), 1, "one expiry in the request");
+        let repeated = text.replacen(
+            marker,
+            &format!("\"valid_until\":{{\"ledger\":99999999,\"approx_time\":null}},{marker}"),
+            1,
+        );
+        let request_file = directory.path().join(format!("{command}.json"));
+        std::fs::write(&request_file, repeated).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_ozpb"))
+            .arg(command)
+            .arg("--request")
+            .arg(&request_file)
+            .arg("--registry-roots")
+            .arg(format!("{root}/../../docs/examples/registry-roots.json"))
+            .args(["--registry-min-version", "6"])
+            .arg("--rpc-sources")
+            .arg(&sources_file)
+            .output()
+            .expect("run CLI");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{command}: {stderr}");
+        assert!(
+            stderr.contains("duplicate key `valid_until`"),
+            "{command}: {stderr}"
+        );
+    }
+}
+
 #[test]
 fn an_unconfigured_source_is_refused_before_any_read() {
     let output = run(

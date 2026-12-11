@@ -43,6 +43,26 @@ pub fn envelope() -> String {
         .expect("assembled envelope XDR")
 }
 
+/// [`envelope`] as record mode simulates it: before any authorization entry. Record mode returns
+/// the entries the call needs, and a recording refuses an envelope that already carries some.
+pub fn unauthorized_envelope() -> String {
+    let mut envelope =
+        TransactionEnvelope::from_xdr_base64(envelope(), Limits::none()).expect("envelope XDR");
+    let TransactionEnvelope::Tx(v1) = &mut envelope else {
+        panic!("the example envelope is a v1 transaction");
+    };
+    let mut operations = v1.tx.operations.to_vec();
+    for operation in &mut operations {
+        if let stellar_xdr::OperationBody::InvokeHostFunction(invoke) = &mut operation.body {
+            invoke.auth = Default::default();
+        }
+    }
+    v1.tx.operations = operations.try_into().expect("the same operations");
+    envelope
+        .to_xdr_base64(Limits::none())
+        .expect("unauthorized envelope XDR")
+}
+
 fn captured_simulation() -> Value {
     serde_json::from_str(include_str!(
         "../../crates/source-rpc/tests/captured-testnet/simulateTransaction.json"

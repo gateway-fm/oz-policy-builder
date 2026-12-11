@@ -184,8 +184,10 @@ fn derive_account_record(
                 EC::EIncompatibleAccount,
                 format!(
                     "the recordings observed no Wasm code hash for {selected_authorizer}, so \
-                 what it runs is unknown and no registry entry can recognise it: pass \
-                 `account` explicitly if you have the observation"
+                 what it runs is unknown and no registry entry can recognise it. Recording the \
+                 call through RPC, by hash or by simulation, observes it; an imported recording \
+                 never carries the observation, and an `account` record is checked against it \
+                 rather than standing in for it"
                 ),
             )
         })?;
@@ -1270,8 +1272,10 @@ mod tests {
         );
     }
 
-    /// The spending limit synthesis composes is recognized by its code hash, and code revoked
-    /// under any role is refused by that hash, as recognition and the monitor treat it.
+    /// The spending limit synthesis composes is recognized by its code hash, and revoked code is
+    /// refused by that hash, as recognition and the monitor treat it. The build is registered as
+    /// a policy, so a revocation under any other role misfiles it, and the snapshot carrying one
+    /// is refused before anything is resolved.
     #[test]
     fn synthesis_refuses_a_spending_limit_whose_code_is_revoked_under_any_role() {
         let pinned = ozpb_domain::pinned_upstream::OZ_SPENDING_LIMIT_POLICY_WASM;
@@ -1301,13 +1305,16 @@ mod tests {
             }
         };
         synthesize_policy(&input_under(None), &registry_trust()).unwrap();
-        for kind in ["policy", "account", "verifier", "target_adapter"] {
+        let err = synthesize_policy(&input_under(Some("policy")), &registry_trust()).unwrap_err();
+        assert_eq!(err.code, EC::ERegistryRevoked, "{err}");
+        assert!(
+            err.message.contains("spending limit build withdrawn"),
+            "{err}"
+        );
+        for kind in ["account", "verifier", "target_adapter"] {
             let err = synthesize_policy(&input_under(Some(kind)), &registry_trust()).unwrap_err();
-            assert_eq!(err.code, EC::ERegistryRevoked, "{kind}: {err}");
-            assert!(
-                err.message.contains("spending limit build withdrawn"),
-                "{err}"
-            );
+            assert_eq!(err.code, EC::ERegistrySignature, "{kind}: {err}");
+            assert!(err.message.contains("registered as policy"), "{err}");
         }
     }
 
@@ -1762,6 +1769,10 @@ mod tests {
         /// A named account whose code the recordings never observed is an incompatibility, not
         /// a missing authorizer — the distinction `SynthesizeInput::account` documents, and the
         /// code the explicit path already returns for the same question.
+        ///
+        /// The message says where the observation comes from and offers no way around it: an
+        /// explicit `account` record is checked against the observation, so suggesting one
+        /// sends the caller to a second refusal.
         #[test]
         fn a_named_account_with_no_observed_code_is_incompatible() {
             let rec = record_snapshot(&executed_snapshot(), RecordOptions::default()).unwrap();
@@ -1770,6 +1781,17 @@ mod tests {
             bundle.contract_executables.clear();
             let err = derive_account_record(&[bundle], &named).unwrap_err();
             assert_eq!(err.code, EC::EIncompatibleAccount);
+            assert!(
+                !err.message.contains("pass `account`"),
+                "an account record cannot replace the observation: {}",
+                err.message
+            );
+            assert!(
+                err.message.contains("by hash or by simulation")
+                    && err.message.contains("imported recording"),
+                "the message must say which recordings observe the code: {}",
+                err.message
+            );
         }
 
         /// Anyone can attach an authorization entry for someone else's account to their own

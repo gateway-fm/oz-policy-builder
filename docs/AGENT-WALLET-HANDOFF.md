@@ -12,8 +12,9 @@ network, mainnet included, neither offers nor pairs it, and the proposal comes i
 
 ## Use it
 
-1. Open the applied Pollywallet Policy Builder using the local wallet launcher's session URL.
-   Create or attach the recognized account. Keep that session URL private.
+1. Open the applied Pollywallet Policy Builder at the session URL its page server prints
+   ([Start the local backend](POLLYWALLET-INTEGRATION.md#start-the-local-backend)). Create or
+   attach the recognized account. Keep that session URL private.
 2. Select **Connect Claude**. The wallet creates its automation delegate if needed and shows
    a one-time pairing code. Paste only that code into Claude and ask it to connect the wallet.
 3. Describe the grant. Claude uses the returned public account, delegate and wallet limits
@@ -75,7 +76,9 @@ nothing about a proposal, the pending draft or whether the wallet is busy. `/age
 gives every refused pairing code the same `pairing_refused`, whether no pairing exists, it
 expired or the code is wrong, and checks the code without using it up before saying `busy`, so
 only the holder of a valid code learns that the browser holds the wallet. The `capacity` answer
-reflects only how many native requests are in flight. Any reply from the user after a refusal
+reflects only how many native requests of the same kind are in flight: pairing attempts
+(`/agent/connect`) and proposal deliveries (`/agent/proposal`) are counted apart, so pairing
+attempts cannot take a paired agent's delivery capacity. Any reply from the user after a refusal
 needs the complete card again and a new confirmation before the next send; the transcript
 checker flags a send whose bytes differ from an earlier send under the same confirmation that
 may have staged a draft: one that succeeded, got no answer, or failed with any code other than

@@ -6,7 +6,8 @@ as good as the job that reaches it: a build script compiled in that job can appe
 `$GITHUB_PATH` or `$GITHUB_ENV` and change what its later steps run, `gh` included. So no job that
 holds a GitHub token compiles anything, the token is set on the steps that call `gh` and nowhere
 else, and the supply-chain check that compiles cargo-deny has a job of its own with no token,
-which building and publishing need, for the same run attempt.
+which building and publishing need, for the same run attempt. The other classes hold how images
+are published, the daily advisory run, and which pull requests run the nightly differential suite.
 
 The reader below covers the block-style YAML these files are written in, and raises on anything
 else rather than misreading it. CI's Python is not guaranteed to have PyYAML; where it is
@@ -15,6 +16,7 @@ installed, the last test checks the reader against it.
 import importlib.util
 import re
 import subprocess
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -194,28 +196,57 @@ SUPPLY_CHAIN = "supply-chain"
 INSTALL_DENY = "cargo install cargo-deny --locked --version 0.20.2"
 # (workflow, the job that verifies the release before anything is built)
 RELEASES = (("publish-image.yml", "verify-release"), ("release-binaries.yml", "verify-revision"))
+# `gh` itself, or one of this tree's scripts that calls it.
+GH_CALLERS = r"(?:^|[\s;&|(])gh\s|scripts/require-release-checks\.sh|scripts/release-oci\.sh promote"
+
+
+def fails_with_a_workflow_level_token(test_class, *checks):
+    """The checks of `test_class` that still pass once a token is planted in each workflow's
+    top-level `env`, which reaches every step of every job."""
+    passed = []
+    for check in checks:
+        case = test_class(check)
+        case.planted = {"GH_TOKEN": "${{ github.token }}"}
+        result = unittest.TestResult()
+        case.run(result)
+        if result.errors or not result.failures:
+            passed.append(check)
+    return passed
 
 
 class ReleaseVerification(unittest.TestCase):
+    planted = None
+
+    def workflow(self, name):
+        document = load(WORKFLOWS / name)
+        if self.planted:
+            document["env"] = {**(document.get("env") or {}), **self.planted}
+        return document
+
     def jobs(self, name):
-        return load(WORKFLOWS / name)["jobs"]
+        return self.workflow(name)["jobs"]
 
     def test_a_github_token_is_set_only_on_the_steps_that_call_gh(self):
         for workflow, _ in RELEASES:
+            with self.subTest(workflow=workflow):
+                self.assertFalse(github_token(self.workflow(workflow).get("env")),
+                                 "a workflow-level token reaches every step of every job")
             for name, job in self.jobs(workflow).items():
                 with self.subTest(workflow=workflow, job=name):
                     self.assertFalse(github_token(job.get("env")),
                                      "a job-level token reaches every step of the job")
                     for step in job.get("steps", []):
                         if github_token(step.get("env")):
-                            self.assertRegex(step.get("run", ""), r"(?:^|[\s;&|(])gh\s|scripts/require-release-checks\.sh",
+                            self.assertRegex(step.get("run", ""), GH_CALLERS,
                                              f"step {step.get('name')!r} holds a token it does not use")
 
     def test_no_job_that_holds_a_github_token_compiles_anything(self):
         for workflow, _ in RELEASES:
-            for name, job in self.jobs(workflow).items():
+            document = self.workflow(workflow)
+            for name, job in document["jobs"].items():
                 steps = job.get("steps", [])
-                if not (github_token(job.get("env")) or any(github_token(s.get("env")) for s in steps)):
+                if not (github_token(document.get("env")) or github_token(job.get("env"))
+                        or any(github_token(s.get("env")) for s in steps)):
                     continue
                 for step in steps:
                     with self.subTest(workflow=workflow, job=name, step=step.get("name")):
@@ -223,14 +254,16 @@ class ReleaseVerification(unittest.TestCase):
 
     def test_the_supply_chain_check_has_a_job_of_its_own_with_no_token(self):
         for workflow, _ in RELEASES:
-            jobs = self.jobs(workflow)
+            document = self.workflow(workflow)
+            jobs = document["jobs"]
             with self.subTest(workflow=workflow):
                 running = [name for name, job in jobs.items()
                            if any(INSTALL_DENY in step.get("run", "") for step in job.get("steps", []))]
                 self.assertEqual(running, [SUPPLY_CHAIN])
                 job = jobs[SUPPLY_CHAIN]
                 self.assertEqual(job.get("permissions"), {"contents": "read"})
-                self.assertFalse(secret(job.get("env")) or any(secret(s.get("env")) for s in job["steps"]))
+                self.assertFalse(secret(document.get("env")) or secret(job.get("env"))
+                                 or any(secret(s.get("env")) for s in job["steps"]))
                 self.assertTrue(any(step.get("run", "").strip() == "bash scripts/check-licenses.sh"
                                     or "\nbash scripts/check-licenses.sh" in "\n" + step.get("run", "")
                                     for step in job["steps"]))
@@ -279,6 +312,140 @@ class ReleaseVerification(unittest.TestCase):
                                  "VERIFIED_ATTEMPT": verified, "CHECKED_ATTEMPT": checked},
                         )
                         self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_a_workflow_level_token_fails_every_token_check(self):
+        self.assertEqual(fails_with_a_workflow_level_token(
+            ReleaseVerification,
+            "test_a_github_token_is_set_only_on_the_steps_that_call_gh",
+            "test_no_job_that_holds_a_github_token_compiles_anything",
+            "test_the_supply_chain_check_has_a_job_of_its_own_with_no_token"), [])
+
+
+class ImagePublication(unittest.TestCase):
+    """The images published are the ones this attempt pushed, indexed and attested.
+
+    A tag on Docker Hub can be created or moved by anyone with push access, so no step reads one
+    to decide what to publish: digests come from this attempt's own pushes and travel to `publish`
+    under names that carry the attempt, and the release tag moves only to an attested index.
+    """
+
+    def setUp(self):
+        self.jobs = load(WORKFLOWS / "publish-image.yml")["jobs"]
+
+    def running(self, job, text):
+        return [step for step in self.jobs[job]["steps"] if text in step.get("run", "")]
+
+    def using(self, job, action):
+        return [step for step in self.jobs[job]["steps"] if step.get("uses", "").startswith(f"actions/{action}@")]
+
+    def test_no_step_adopts_an_image_already_under_a_tag(self):
+        commands = {command for job in self.jobs.values() for step in job.get("steps", [])
+                    for command in re.findall(r"scripts/release-oci\.sh (\S+)", step.get("run", ""))}
+        self.assertEqual(commands, {"stage", "index", "promote"})
+
+    def test_tags_and_hand_offs_belong_to_this_attempt(self):
+        for job, command in (("build", "stage"), ("publish", "index")):
+            with self.subTest(job=job):
+                [step] = self.running(job, f"scripts/release-oci.sh {command}")
+                self.assertIn("-run-$GITHUB_RUN_ID-attempt-$GITHUB_RUN_ATTEMPT", step["run"])
+        uploads, downloads = self.using("build", "upload-artifact"), self.using("publish", "download-artifact")
+        self.assertEqual((len(uploads), len(downloads)), (1, 2))
+        for step in uploads + downloads:
+            self.assertTrue(step["with"]["name"].endswith("-attempt-${{ github.run_attempt }}"), step["with"])
+
+    def test_the_release_tag_moves_only_to_an_attested_index(self):
+        steps = self.jobs["publish"]["steps"]
+        [index] = self.running("publish", "scripts/release-oci.sh index")
+        [promote] = self.running("publish", "scripts/release-oci.sh promote")
+        attests = self.using("publish", "attest-build-provenance")
+        digests = {f"${{{{ steps.{index['id']}.outputs.{image}_digest }}}}" for image in ("api", "proxy")}
+        self.assertEqual({step["with"]["subject-digest"] for step in attests}, digests)
+        # A retry keeps a release tag only if its image was attested under the name promote is
+        # given, so each attestation's name is that repository.
+        names = {f"${{{{ steps.{index['id']}.outputs.{image}_name }}}}" for image in ("api", "proxy")}
+        self.assertEqual({step["with"]["subject-name"] for step in attests}, names)
+        for image, repository in (("api", "$REPOSITORY"), ("proxy", "$REPOSITORY-proxy")):
+            self.assertIn(f'echo "{image}_name={repository}"', index["run"])
+            self.assertIn(f'promote "{repository}" ', promote["run"])
+        position = [id(step) for step in steps].index
+        self.assertTrue(all(position(id(step)) < position(id(promote)) for step in attests))
+        self.assertLessEqual(digests, set(promote["env"].values()))
+
+
+class ScheduledAdvisoryCheck(unittest.TestCase):
+    """An advisory published after a change merged reaches no pull request; a daily run finds it."""
+
+    planted = None
+
+    def test_the_pinned_dependency_check_runs_daily_with_no_token(self):
+        workflow = load(WORKFLOWS / "advisories.yml")
+        if self.planted:
+            workflow["env"] = {**(workflow.get("env") or {}), **self.planted}
+        self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
+        [schedule] = workflow["on"]["schedule"]
+        self.assertEqual(schedule["cron"].split()[2:], ["*", "*", "*"], "once a day, every day")
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        [job] = workflow["jobs"].values()
+        self.assertEqual(job.get("permissions", workflow["permissions"]), {"contents": "read"})
+        checkout = job["steps"][0]
+        self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
+        self.assertEqual(checkout["with"], {"persist-credentials": "false"})
+        runs = [step.get("run", "").strip() for step in job["steps"]]
+        # Every pass, so one failing lockfile does not hide another's new advisory.
+        self.assertLess(runs.index(INSTALL_DENY), runs.index("bash scripts/check-licenses.sh --keep-going"))
+        self.assertFalse(secret(workflow.get("env")) or secret(job.get("env"))
+                         or any(secret(step.get("env")) for step in job["steps"]))
+
+    def test_a_workflow_level_token_fails_the_check(self):
+        self.assertEqual(fails_with_a_workflow_level_token(
+            ScheduledAdvisoryCheck, "test_the_pinned_dependency_check_runs_daily_with_no_token"), [])
+
+
+def workspace_of(directory):
+    """The directory of the nearest manifest at or above a crate that declares a workspace."""
+    return next(candidate for candidate in (directory, *directory.parents)
+                if (candidate / "Cargo.toml").exists()
+                and "workspace" in tomllib.loads((candidate / "Cargo.toml").read_text(encoding="utf-8")))
+
+
+def path_dependencies(directory, with_dev):
+    """The directories of a crate's path dependencies, as its manifest and workspace name them."""
+    manifest = tomllib.loads((directory / "Cargo.toml").read_text(encoding="utf-8"))
+    workspace = workspace_of(directory)
+    shared = tomllib.loads((workspace / "Cargo.toml").read_text(encoding="utf-8"))["workspace"].get("dependencies", {})
+    kinds = ("dependencies", "build-dependencies") + (("dev-dependencies",) if with_dev else ())
+    for table in [manifest, *manifest.get("target", {}).values()]:
+        for kind in kinds:
+            for name, spec in table.get(kind, {}).items():
+                base = directory
+                if isinstance(spec, dict) and spec.get("workspace"):
+                    base, spec = workspace, shared.get(name, {})
+                if isinstance(spec, dict) and "path" in spec:
+                    yield (base / spec["path"]).resolve()
+
+
+class NightlyPathFilter(unittest.TestCase):
+    """A pull request that changes what the nightly differential suite builds must run it."""
+
+    def test_the_filter_covers_the_differential_suites_path_dependencies(self):
+        # Cargo builds the dev-dependencies of the crate under test only, so they are followed
+        # from the suite and not from its dependencies.
+        start = (ROOT / "contracts/differential").resolve()
+        closure, pending = {start}, [(start, True)]
+        while pending:
+            directory, with_dev = pending.pop()
+            for dependency in path_dependencies(directory, with_dev):
+                if dependency not in closure:
+                    closure.add(dependency)
+                    pending.append((dependency, False))
+        self.assertGreater(len(closure), 10, "the closure walk found too little to be trusted")
+        needed = {f"{crate.relative_to(ROOT)}/" for crate in closure}
+        needed |= {str((workspace_of(crate) / "Cargo.toml").relative_to(ROOT)) for crate in closure}
+        patterns = load(WORKFLOWS / "nightly-live.yml")["on"]["pull_request"]["paths"]
+        for path in sorted(needed):
+            with self.subTest(path=path):
+                self.assertTrue(any(path == pattern or pattern.endswith("/**") and path.startswith(pattern[:-2])
+                                    for pattern in patterns), f"{path} is outside the pull_request paths")
 
 
 class TheReader(unittest.TestCase):

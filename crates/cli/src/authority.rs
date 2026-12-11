@@ -248,7 +248,7 @@ impl Session {
 fn read_json<T: serde::de::DeserializeOwned>(path: &PathBuf) -> Result<T> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    crate::from_json_text(text.as_bytes()).with_context(|| format!("parsing {}", path.display()))
 }
 
 #[cfg(test)]

@@ -17,7 +17,7 @@ pub fn check(args: AuthorityArgs) -> Result<()> {
         "policy-check request exceeds 4 MiB"
     );
     let input: CheckAgainstPolicyInput =
-        serde_json::from_slice(&bytes).context("parsing policy-check request")?;
+        crate::from_json_text(&bytes).context("parsing policy-check request")?;
     let sources =
         ozpb_toolkit::rpc_sources_from_json(&std::fs::read_to_string(&args.rpc_sources)?)?;
     let source = ozpb_toolkit::resolve_rpc_source(&sources, &input.rpc_source, &input.network_id)?;

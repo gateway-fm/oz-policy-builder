@@ -228,6 +228,73 @@ fn the_committed_import_bundle_is_the_fixture() {
     );
 }
 
+/// What a reader running the documented flow on the committed files gets: the import records,
+/// and synthesis refuses its recording. Synthesis needs the authorizing account's code as the
+/// recorder observed it, the import format has no field for that observation, and an import
+/// never invents one; the committed `account.json` does not stand in for it, because its code
+/// hash is what the observation is checked against. The same evidence recorded the way an RPC
+/// acquisition records it, with the account's code observed, synthesizes from the same
+/// committed account, registry and decisions, so the observation is the one thing the import
+/// lacks.
+#[test]
+fn the_committed_import_records_but_synthesis_needs_the_observed_account_code() {
+    use ozpb_recorder_core::fixtures as fx;
+
+    let trust = ozpb_toolkit::registry_trust_from_roots_json(
+        &committed("registry-roots.json"),
+        ozpb_registry::dev::SIGNED_EXAMPLE_VERSION,
+    )
+    .expect("the committed roots must parse as a root policy");
+    let account: serde_json::Value =
+        serde_json::from_str(&committed("account.json")).expect("the committed account record");
+    let synthesize = |bundle: serde_json::Value| {
+        ozpb_toolkit::synthesize_policy(
+            &ozpb_api_types::SynthesizeInput {
+                bundles: vec![bundle],
+                selected_authorizer: account["address"].as_str().map(str::to_string),
+                account: Some(account.clone()),
+                signed_registry_snapshot: Some(
+                    serde_json::from_str(&committed("registry.signed.json"))
+                        .expect("the committed snapshot"),
+                ),
+                decisions: serde_json::from_str(&committed("decisions.json"))
+                    .expect("the committed decisions"),
+                // The committed decisions set a spending limit, which composes the pinned
+                // reviewed policy only when the caller names it.
+                spending_limit_capability: Some(ozpb_api_types::PINNED_SPENDING_LIMIT.to_string()),
+                template_family: ozpb_api_types::DEFAULT_TEMPLATE_FAMILY.to_string(),
+            },
+            &trust,
+        )
+    };
+
+    let imported = ozpb_toolkit::import_recording(
+        &committed("import-bundle.json"),
+        ozpb_recorder_core::RecordOptions::default(),
+    )
+    .expect("the committed example must import and record");
+    let refusal = synthesize(imported.bundle)
+        .expect_err("synthesis must refuse a recording that observed no account code");
+    assert_eq!(
+        refusal.code,
+        ozpb_api_types::ErrorCode::EIncompatibleAccount,
+        "{refusal:?}"
+    );
+    assert!(
+        refusal.details.iter().any(|detail| detail
+            .contains("has no recorder-observed executable for the selected smart account")),
+        "{refusal:?}"
+    );
+
+    let recorded = ozpb_toolkit::record_snapshot(
+        &fx::executed_snapshot(),
+        ozpb_recorder_core::RecordOptions::default(),
+    )
+    .expect("the same evidence, as RPC acquisition records it, must record");
+    synthesize(recorded.bundle)
+        .expect("with the account's code observed, the committed files must synthesize");
+}
+
 /// Re-materialize every object with its keys in sorted order, so rendered bytes do not depend
 /// on which map implementation `serde_json` was compiled with.
 fn with_sorted_keys(value: serde_json::Value) -> serde_json::Value {

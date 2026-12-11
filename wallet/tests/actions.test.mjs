@@ -56,6 +56,37 @@ test('an account creation refused unsent after its verifier was created reuses t
     && call[2] === WEBAUTHN_WASM), 'the reused verifier is read back with the pinned code');
   assert.equal(result.receipts.length, 3, 'the verifier\'s receipt, the account\'s and the sample funding');
 });
+test('a verifier an earlier try created is read again from a node at or past its creation, and never created twice', async () => {
+  const { actions, network, calls, f } = setup();
+  const create = network.create;
+  let refusedOnce = false;
+  network.create = async (hash, args, stage) => {
+    if (stage === 'deploy-account' && !refusedOnce) { refusedOnce = true; throw Object.assign(new Error('refused'), { reason: 'fee_cap' }); }
+    return create(hash, args, stage);
+  };
+  const confirm = async () => actions['confirm-account']({
+    id: (await actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey })).action.id });
+  const creations = () => calls.filter((call) => typeof call === 'string' && call.startsWith('deploy-'));
+  await assert.rejects(confirm(), (error) => error.reason === 'fee_cap');
+  // The verifier was created at ledger 124. Each read of it takes the next answer: a node that does not
+  // answer, or the ledger of one that does.
+  const instance = network.requireInstance;
+  let answers = [];
+  network.requireInstance = async (address, hash) => {
+    const answer = address === f.wallet.verifier ? answers.shift() : undefined;
+    if (answer === 'unanswered') throw new Error('wallet network operation refused');
+    const read = await instance(address, hash);
+    return answer === undefined ? read : { ...read, instanceLedger: answer };
+  };
+  // Nodes that never catch up refuse the try before anything is sent; it may be confirmed again.
+  answers = ['unanswered', 123, 123, 123, 123];
+  await assert.rejects(confirm(), /refused/);
+  assert.deepEqual(creations(), ['deploy-verifier'], 'nothing is created while the verifier does not read back');
+  answers = [123, 'unanswered', 124];
+  const result = await confirm();
+  assert.deepEqual(result.wallet, f.wallet);
+  assert.deepEqual(creations(), ['deploy-verifier', 'deploy-account']);
+});
 for (const change of [{ id: xdr.ScVal.scvU32(8) }, { id: xdr.ScVal.scvU32(0), name: xdr.ScVal.scvU32(1) }]) {
 test(`wrong fresh owner ${change.name ? 'name type' : 'rule ID'} never triggers sample funding or returns a wallet`, async () => {
   const { actions, network, calls, f } = setup();
@@ -149,6 +180,62 @@ test('a deployment refused before anything left can be confirmed again; stored c
     assert.equal(deployed.receipts.length, 2, name);
     if (name.endsWith('after the upload')) assert.deepEqual(deployed.receipts[0], { status: 'already_stored', wasmHash: f.artifact.wasmHash });
     else assert.equal(deployed.receipts[0].hash, 'c'.repeat(64), name);
+  }
+});
+/** A creation that was confirmed and paid for but has not read back yet, as the network reports it once (it keeps the contract). */
+const confirmedUnread = (network, calls) => { const create = network.create; network.create = async (...args) => {
+  network.create = create; calls.push(`unread ${args[2]}`); network.spentStroops = '1000';
+  throw Object.assign(new Error('wallet network operation refused'), { confirmedUnread: true });
+}; };
+test('a deployment whose creation was confirmed but has not read back can be confirmed again, with nothing uploaded twice', async () => {
+  const f = deploymentFixture((value) => confirmedUnread(value.network, value.calls));
+  const preview = await f.actions['prepare-deploy']({ artifactId: f.artifactId });
+  await assert.rejects(() => f.actions['confirm-deploy']({ id: preview.action.id }));
+  const again = await f.actions['prepare-deploy']({ artifactId: f.artifactId });
+  const deployed = await f.actions['confirm-deploy']({ id: again.action.id });
+  assert.equal(deployed.policyAddress, f.policy);
+  assert.deepEqual(f.calls.filter((call) => ['upload', 'deploy-policy', 'unread deploy-policy'].includes(call)),
+    ['upload', 'unread deploy-policy', 'deploy-policy']);
+});
+test('a deployment whose upload was confirmed but has not read back can be confirmed again, without uploading twice', async () => {
+  // The code is stored and paid for; the network refuses the step as confirmed but unread.
+  const f = deploymentFixture((value) => { const upload = value.network.upload; value.network.upload = async (...args) => {
+    value.network.upload = upload; await upload(...args); value.network.spentStroops = '1000';
+    throw Object.assign(new Error('wallet network operation refused'), { confirmedUnread: true });
+  }; });
+  const preview = await f.actions['prepare-deploy']({ artifactId: f.artifactId });
+  await assert.rejects(() => f.actions['confirm-deploy']({ id: preview.action.id }), (error) => error.confirmedUnread === true);
+  const again = await f.actions['prepare-deploy']({ artifactId: f.artifactId });
+  const deployed = await f.actions['confirm-deploy']({ id: again.action.id });
+  assert.equal(deployed.policyAddress, f.policy);
+  assert.deepEqual(f.calls.filter((call) => ['upload', 'deploy-policy'].includes(call)), ['upload', 'deploy-policy']);
+  assert.deepEqual(deployed.receipts[0], { status: 'already_stored', wasmHash: f.artifact.wasmHash });
+});
+test('an account creation whose verifier was confirmed but has not read back can be confirmed again; one whose account was stays spent', async () => {
+  for (const stage of ['deploy-verifier', 'deploy-account']) {
+    const { actions, network, calls, f } = setup();
+    const create = network.create;
+    let reported = false;
+    network.create = async (...args) => {
+      if (args[2] !== stage || reported) return create(...args);
+      reported = true; calls.push(`unread ${stage}`); network.spentStroops = '1000';
+      throw Object.assign(new Error('wallet network operation refused'), { confirmedUnread: true });
+    };
+    const creations = () => calls.filter((call) => typeof call === 'string' && call.includes('deploy-'));
+    const preview = await actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey });
+    await assert.rejects(() => actions['confirm-account']({ id: preview.action.id }), undefined, stage);
+    if (stage === 'deploy-account') {
+      // The account's creation names the verifier and the credential, and another try could name others:
+      // a second account would be created and paid for, so none is offered.
+      await assert.rejects(() => actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey }), /refused/, stage);
+      assert.deepEqual(creations(), ['deploy-verifier', 'unread deploy-account'], stage);
+      continue;
+    }
+    const retry = await actions['prepare-account']({ credentialId: f.wallet.credentialId, publicKey: f.wallet.publicKey });
+    const result = await actions['confirm-account']({ id: retry.action.id });
+    assert.deepEqual(result.wallet, f.wallet, stage);
+    // The kept verifier is asked for again, then the account is created.
+    assert.deepEqual(creations(), ['unread deploy-verifier', 'deploy-verifier', 'deploy-account'], stage);
   }
 });
 test('a deployment whose creation may have left, or that failed after it, stays spent', async () => {

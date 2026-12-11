@@ -269,6 +269,23 @@ test('an operator-funded testnet session\'s live statement and evidence name the
   assert.equal(live.evidence.labels[3], 'delegate_is_agent_key_from_operator_file');
 });
 
+test('a passed layer names the key the delegate signed with, in either funding model', async () => {
+  const { MAINNET_FEE_DEFAULTS } = await import('../server/config.mjs');
+  const operator = { operatorFunded: true, fees: MAINNET_FEE_DEFAULTS,
+    uploadCost: async () => ({ resourceFeeStroops: '5000', feeStroops: '5100', ledger: START_LEDGER }) };
+  for (const [network, key, other] of [
+    [{}, 'the wallet backend\'s in-memory automation key, discarded when it stops', /the agent's key/],
+    [operator, 'the agent\'s key, held by the agent and by this backend from the operator\'s file', /automation/],
+  ]) {
+    const f = await liveReviewed({ network });
+    const { input } = await consented(f);
+    const live = layerOf(await f.actions['run-live'](input));
+    assert.equal(live.status, 'passed', JSON.stringify(live));
+    assert.ok(live.detail.includes(`with the owner's passkey installation and the delegate's transfers signed with ${key}.`), live.detail);
+    assert.doesNotMatch(live.detail, other);
+  }
+});
+
 test('the wallet pins the helper hash the real-Wasm host tests assert', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../execution-runtime/tests/atomic_helper.rs', import.meta.url), 'utf8');
@@ -445,4 +462,17 @@ test('a new live check waits on a trusted clock while earlier signatures may be 
   f.state.closeTime = null;
   const again = await f.actions['prepare-live']({ reviewId: f.review.reviewId, capabilityId: f.delegate.capabilityId });
   assert.ok(again.live);
+});
+
+test('the statement and a passed layer say the endpoint that receives the signatures set their expiry and answered the check', async () => {
+  const f = await liveReviewed();
+  const { prepared, input } = await consented(f);
+  const n = START_LEDGER + LIVE_SIGNATURE_LEDGERS;
+  assert.match(prepared.live.display.warning,
+    new RegExp(`operator's testnet RPC endpoint inside the simulation requests\\. That same endpoint reported ledger ${START_LEDGER} as the latest, `
+      + `which ledger ${n} is counted from`));
+  const live = layerOf(await f.actions['run-live'](input));
+  assert.equal(live.status, 'passed', JSON.stringify(live));
+  assert.match(live.detail, /in enforce-mode simulations of the atomic live helper by the operator's testnet RPC endpoint, /);
+  assert.match(live.detail, /The wallet checked that each answer is about exactly its envelope, not that the endpoint computed it\./);
 });

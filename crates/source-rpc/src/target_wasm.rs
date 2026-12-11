@@ -393,7 +393,7 @@ pub(crate) fn read_target_wasm<T: RpcTransport>(
             return Err(RpcError::ExternalRefExecutable {
                 contract: contract_address.to_string(),
                 owner: reference.executable_owner.to_string(),
-                tag: reference.tag.to_string(),
+                tag: crate::quoted_text(&reference.tag.to_string()),
             }
             .into());
         }

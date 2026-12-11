@@ -244,9 +244,10 @@ are not supplied by this shared-token configuration.
 
 ### Behind your own ingress instead of the proxy
 
-The API gives authenticated requests 30 seconds to finish supplying a body and admits up to eight
-body reads at once per process. Configure matching header and body timeouts at your ingress to also
-bound connections before they reach the API. Build concurrency is configured separately.
+The API closes a connection that has not sent a complete request head (the request line and
+headers) within 30 seconds of being ready for one, gives authenticated requests 30 seconds to
+finish supplying a body, and admits up to eight body reads at once per process. Configure matching
+header and body timeouts at your ingress to also bound connections before they reach the API. Build concurrency is configured separately.
 
 
 A platform that terminates TLS itself, such as a Kubernetes ingress, can reach the API directly
@@ -317,7 +318,9 @@ Request data is processed in memory and temporary files. Each MCP session also r
 eight generated artifacts in memory for verification by reference. This is a count limit,
 not a one-megabyte cap. References are confined to that session and backend instance and are
 lost when the session ends or the server restarts; route an existing session to the same
-backend. Build artifacts and cache data can remain in tmpfs until container removal; there
+backend. A session that exchanges no message for `OZPB_BUILD_TIMEOUT_SECS` plus five minutes
+is closed: a tool call is silent until it answers, so a session stays open through a build of
+that timeout, and one its client abandoned releases its artifacts after that long. Build artifacts and cache data can remain in tmpfs until container removal; there
 is no configured backup or durable request storage. Deletion means removing both containers and their tmpfs, and removing any operator
 exports separately. Host swap, host crash dumps and external proxy/monitoring retention are
 the host operator's responsibility. Treat unsigned simulations and generated source as

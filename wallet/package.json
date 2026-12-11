@@ -4,7 +4,8 @@
   "type": "module",
   "imports": {
     "#wallet-stellar-sdk": "@stellar/stellar-sdk",
-    "#wallet-dry-run": "./shared/dry-run.mjs"
+    "#wallet-dry-run": "./shared/dry-run.mjs",
+    "#wallet-launch": "./server/launch.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

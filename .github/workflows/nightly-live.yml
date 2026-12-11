@@ -28,6 +28,13 @@ name: nightly live
 
 on:
   pull_request:
+    # Every crate the differential suite reaches by path, as scripts/test-workflows.py derives
+    # them from contracts/differential, and the files the pinned-account job exercises beyond
+    # them: its scripts, the wallet, the execution runtime, the dry-run and publication code and
+    # the publish test. That job also builds ozpb-cli, whose path closure is most of the root
+    # workspace, and the filter does not follow it: a change elsewhere in that closure, such as
+    # the rest of crates/cli, crates/toolkit, crates/api-types or crates/source-bundle, runs
+    # here on the nightly schedule, not on its pull request.
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -37,6 +44,11 @@ on:
       - 'crates/build-runner/**'
       - 'crates/harness/**'
       - 'crates/domain/**'
+      - 'crates/synthesizer/**'
+      - 'crates/source-rpc/**'
+      - 'crates/call-surface-core/**'
+      - 'crates/recorder-core/**'
+      - 'crates/registry/**'
       - 'crates/toolkit/src/dry_run*'
       - 'crates/cli/src/dry_run/**'
       - 'contracts/**'
@@ -54,6 +66,7 @@ on:
       - 'scripts/test-native-execution.sh'
       - 'scripts/test-atomic-live-helper.sh'
       - 'scripts/test-captured-target.sh'
+      - 'scripts/run-required-tests.sh'
       - 'scripts/*-fixture.py'
       - '.github/workflows/nightly-live.yml'
   schedule:
@@ -252,9 +265,13 @@ jobs:
       # The two tests that are #[ignore]d in ci.yml precisely because they need this
       # toolchain: the golden E2E build, and the boundary shapes a parse check cannot vouch
       # for (i128::MIN/MAX literals, a zero-argument tuple, the longest legal symbol, the
-      # max_calls bounds).
-      - name: real-compile tests (normally #[ignore]d)
-        run: cargo test -p ozpb-build-runner -- --ignored --test-threads=1
+      # max_calls bounds). Cargo passes a run that matched no test, so each is required by name.
+      - name: "real-compile tests (normally #[ignore]d)"
+        run: |
+          bash scripts/run-required-tests.sh \
+            tests::pinned_golden_contract_builds_to_a_manifest_bound_wasm \
+            tests::boundary_specs_compile_to_wasm \
+            -- -p ozpb-build-runner -- --ignored --test-threads=1
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

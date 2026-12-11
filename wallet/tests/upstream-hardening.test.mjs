@@ -28,11 +28,17 @@ function added(file) {
 
 const DEV = { DEV: true, PROD: false };
 const PROD = { DEV: false, PROD: true };
-const MAINNET_BUILD = { ...PROD, VITE_OZPB_NETWORK: 'mainnet' };
+// What `vite build` gives the page alone: buildNetworkMarker defines it, and the development server never runs that plugin.
+const BUILT = { OZPB_PRODUCTION_BUILD: true };
+const MAINNET_BUILD = { ...PROD, ...BUILT, VITE_OZPB_NETWORK: 'mainnet' };
 
 test('a mainnet session runs only from a production build made for mainnet, never the development server', () => {
   assert.equal(sessionAllowed('mainnet', MAINNET_BUILD), true);
-  for (const env of [DEV, PROD, { ...DEV, VITE_OZPB_NETWORK: 'mainnet' }, { ...MAINNET_BUILD, DEV: true }, { VITE_OZPB_NETWORK: 'mainnet' }, undefined]) {
+  for (const env of [DEV, PROD, { ...DEV, VITE_OZPB_NETWORK: 'mainnet' }, { ...MAINNET_BUILD, DEV: true }, { VITE_OZPB_NETWORK: 'mainnet' }, undefined,
+    // The development server under NODE_ENV=production reports DEV false and PROD true, but has no build marker.
+    { ...PROD, MODE: 'development', VITE_OZPB_NETWORK: 'mainnet' }, { ...PROD, VITE_OZPB_NETWORK: 'mainnet' },
+    // The marker alone, or not exactly as the build defines it, is not enough.
+    { ...BUILT, PROD: true, VITE_OZPB_NETWORK: 'mainnet' }, { ...MAINNET_BUILD, OZPB_PRODUCTION_BUILD: 'true' }]) {
     assert.equal(sessionAllowed('mainnet', env), false, JSON.stringify(env));
     assert.match(sessionRefusal('mainnet', env), /production build made for mainnet/);
   }
@@ -69,6 +75,18 @@ test('the mainnet backend is reachable only through the production preview serve
   assert.doesNotMatch(vite, /process\.env/, 'nothing in the configuration reads the environment at preview time');
 });
 
+test('both page servers hold [::1]:3000 through the guard, registered first and with nothing configurable', () => {
+  const vite = added('vite.config.ts');
+  assert.match(vite, /^import \{ loopbackGuard \} from '\.\/src\/policy-builder\/client\/loopback-guard\.mjs'$/m);
+  // The development and preview servers listen on 127.0.0.1:3000 exactly; the guard holds the IPv6 loopback beside it.
+  assert.match(vite, /\n {2}server: \{\n {4}host: '127\.0\.0\.1', port: 3000, strictPort: true,\n/);
+  assert.match(vite, /\n {2}preview: \{ host: '127\.0\.0\.1', port: 3000, strictPort: true \},\n/);
+  // Registered first and with no argument: neither the port nor the launch directory is set here (only the
+  // tests inject them, loopback-guard.test.mjs).
+  assert.match(PATCH, /\n {3}plugins: \[\n(?:\+ {4}\/\/.*\n)*\+ {4}loopbackGuard\(\),\n(?:\+ {4}\/\/.*\n)*\+ {4}buildNetworkMarker\(\),\n\+ {4}mainnetBackendProxy,\n {5}cloudflare\(\{\n/);
+  assert.equal(vite.split('loopbackGuard').length - 1, 2, 'imported once and registered once');
+});
+
 test('the build records the network it was made for, and preview reads only that record', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'wallet-build-marker-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -76,6 +94,8 @@ test('the build records the network it was made for, and preview reads only that
   for (const [env, network] of [[{ VITE_OZPB_NETWORK: 'mainnet' }, 'mainnet'], [{ VITE_OZPB_NETWORK: 'Mainnet' }, 'testnet'], [{}, 'testnet']]) {
     const plugin = buildNetworkMarker();
     assert.equal(plugin.apply, 'build');
+    // Only a build runs it, so only a build defines the marker the page's mainnet guard requires.
+    assert.deepEqual(plugin.config(), { define: { 'import.meta.env.OZPB_PRODUCTION_BUILD': 'true' } });
     plugin.configResolved({ env });
     const emitted = [];
     plugin.generateBundle.call({ environment: { name: 'client' }, emitFile: (file) => emitted.push(file) });

@@ -23,7 +23,10 @@ export function setup({ native = null, live = null, delegates, network: override
     fundRemoval: async () => { calls.push('fund-removal'); },
     ensureDelegateAccount: async (address) => { calls.push(['delegate-account', address]); return { ledger: 124, createdNow: true }; },
     latestLedger: async () => 123,
-    requireInstance: async (address, hash) => { calls.push(['instance', address, hash]); },
+    requireInstance: async (address, hash) => {
+      calls.push(['instance', address, hash]);
+      return { contractId: address, wasmHash: hash, ledger: 124, instanceLedger: 124, codeLedger: 124, nonAtomic: true };
+    },
     create: async (_hash, _args, stage) => {
       calls.push(stage); creates++;
       return { contractId: creates === 1 ? f.wallet.verifier : f.wallet.contractId,

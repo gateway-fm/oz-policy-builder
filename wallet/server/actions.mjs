@@ -222,7 +222,8 @@ export function createWalletActions({ session, toolchain, network, native = null
   /**
    * The verifier an account creation deployed before the account's own creation was refused unsent. The
    * verifier holds no credential or owner (the account's signer names both), so the next try reuses it
-   * once it reads back with the pinned code, rather than paying for a second one.
+   * once it reads back with the pinned code from a node at or past its creation, rather than paying for
+   * a second one.
    */
   let createdVerifier = null;
   let sampleAccount = null;
@@ -507,9 +508,15 @@ export function createWalletActions({ session, toolchain, network, native = null
           await requirePinned(WEBAUTHN_WASM);
           await network.fundPayer();
           if (createdVerifier) {
-            // A verifier that no longer reads back is not reused: this try deploys a new one.
-            try { await network.requireInstance(createdVerifier.contractId, WEBAUTHN_WASM); verifier = createdVerifier; }
-            catch { createdVerifier = null; }
+            // Read again from a node at or past its creation, asked again while the node lags or does not
+            // answer. One that still does not read back refuses this try before anything is sent: a
+            // second verifier is never created and paid for.
+            const kept = createdVerifier;
+            await readAfter(async () => {
+              try { return { ledger: (await network.requireInstance(kept.contractId, WEBAUTHN_WASM)).instanceLedger }; }
+              catch { return { ledger: -1 }; }
+            }, kept.receipt.ledger);
+            verifier = kept;
           }
           verifier ??= await attempt.send(() => network.create(WEBAUTHN_WASM, [], 'deploy-verifier'));
           createdVerifier = verifier;
@@ -517,7 +524,11 @@ export function createWalletActions({ session, toolchain, network, native = null
             xdr.ScVal.scvBytes(credential(selected))]);
           account = await attempt.send(() => network.create(ACCOUNT_WASM, [xdr.ScVal.scvVec([signer]), xdr.ScVal.scvMap([])], 'deploy-account'));
         } catch (error) {
-          if (attempt.unsent()) accountAttempted = false;
+          // Nothing left, or a verifier confirmed but not read back, which the network keeps and reads back
+          // instead of creating again: the account may be confirmed again. An account confirmed but not read
+          // back keeps this spent: its creation names the verifier and the credential, and a try naming
+          // others would create and pay for a second account.
+          if (attempt.unsent() || (error?.confirmedUnread === true && !verifier)) accountAttempted = false;
           throw error;
         }
         // From a node at or past the deployment: one behind it does not know the account yet, so its
@@ -638,9 +649,11 @@ export function createWalletActions({ session, toolchain, network, native = null
       return session.consume(input.id, 'deploy', async ({ artifactId, uploadAllowed }) => {
         if (attemptedArtifacts.has(artifactId)) refuse();
         attemptedArtifacts.add(artifactId);
-        // Refused before anything left (no funded payer, a cap), the artifact may be deployed again. A
-        // creation refused that way after its upload returned finds the code stored and does not upload
-        // it twice; creation reads it back by its hash either way.
+        // Refused before anything left (no funded payer, a cap), or after an upload or a creation was
+        // confirmed but not read back (the network keeps a creation and reads it back instead of creating
+        // another), the artifact may be deployed again. The next try finds code this session uploaded
+        // stored and does not upload it twice: a node behind that upload cannot report the code absent
+        // (`codePresent`). Creation reads the code back by its hash either way.
         const attempt = oneAttempt();
         try {
           const held = toolchain.artifact(artifactId);
@@ -660,7 +673,7 @@ export function createWalletActions({ session, toolchain, network, native = null
           deployments.set(deploymentId, { artifactId, request, response });
           return response;
         } catch (error) {
-          if (attempt.unsent()) attemptedArtifacts.delete(artifactId);
+          if (attempt.unsent() || error?.confirmedUnread === true) attemptedArtifacts.delete(artifactId);
           throw error;
         }
       });

@@ -99,16 +99,33 @@ for `simulated_success`, and the MCP tool returns them as results. A script must
 
 ### CLI
 
+Step 1 records through an RPC endpoint because synthesis needs more than the transaction: in
+every recording the account authorized, the account's code as the recorder read it from the
+ledger. Synthesis is pure and makes no network read of its own, so it refuses a recording
+without that observation. `ozpb import --bundle bundle.json` records a raw-XDR evidence bundle
+without the network, for a transaction past RPC retention, and its recording can be read, but
+synthesis refuses it with `E_INCOMPATIBLE_ACCOUNT` (`no recorder-observed executable for the
+selected smart account`), the committed `docs/examples/import-bundle.json` included. The import
+format has no field for the observation, so an import never carries one, and the `--account`
+file cannot stand in for it: synthesis checks that file's code hash against the observation.
+For a transaction past retention, simulate an unsigned envelope of the same call instead.
+
 ```bash
 cargo build -p ozpb-cli          # produces target/debug/ozpb
 
 # 1. record a transaction (by hash, via any Stellar RPC) → RecordingBundle JSON
 ozpb record --tx-hash <hash> --rpc-url https://rpc.testnet.stellar.gateway.fm \
   --network "Test SDF Network ; September 2015" > rec.json
-# …or offline from a raw evidence bundle:
-ozpb import --bundle bundle.json > rec.json
+# …or by simulating an unsigned envelope, before any authorization entry, in record mode, read
+# from a file so it stays out of shell history and process arguments (`--envelope-xdr` takes it
+# inline, for scripts):
+ozpb simulate --envelope-file unsigned.xdr.base64 \
+  --rpc-url https://rpc.testnet.stellar.gateway.fm \
+  --network "Test SDF Network ; September 2015" > rec.json
 
-# 2. synthesize a minimum-permission PolicySpec (needs your decisions: who/how-long/…)
+# 2. synthesize a minimum-permission PolicySpec (needs your decisions: who/how-long/…). A
+# spending limit in the decisions also needs `--spending-limit-capability pinned`, the opt-in
+# that composes the pinned reviewed spending-limit policy.
 export OZPB_REGISTRY_MIN_VERSION=<persisted-anti-rollback-floor>
 ozpb synthesize --bundle rec.json --selected-authorizer <C…> \
   --account account.json --signed-registry registry.signed.json \
@@ -181,6 +198,12 @@ ozpb dry-run --request dry-run-request.json --registry-roots registry-roots.json
 ozpb capture-target --request capture-request.json --rpc-sources rpc-sources.json > capture.json
 
 ```
+
+The CLI refuses a spec file, or a request file that carries a spec, in which any object names a
+key twice. Read into a generic value, `serde_json` keeps the last of the two without a word, while
+another reader, or a person reading down the file, may take the first, so such a text does not say
+which spec it is. Over MCP the transport parses each message before the server sees it, and a key
+repeated in a tool's arguments keeps its last value.
 
 Registry custodians and the operators who pin their roots use `ozpb registry`: `keygen` (a new
 0600 custodian key; prints only the public key), `successor` (the next unsigned version from the
@@ -265,7 +288,23 @@ set `TMPDIR` to a private directory. Your own parents' cargo configuration still
 `~/.cargo/config.toml` does. A read-only mount is trusted as nobody can write through it, though
 it may be a view of a directory others write to elsewhere; macOS access-control entries
 (`chmod +a`) are not read. Against both, a `.cargo` (other than your cargo home) or a `Cargo.toml`
-already in the build directory or any parent is refused too.
+already in the build directory or any parent is refused too. The cargo and rustup homes the
+builder is handed (`CARGO_HOME` and `RUSTUP_HOME`, else `~/.cargo` and `~/.rustup`) decide the
+compiler as well: cargo's `config.toml` there can name a `rustc` wrapper, and rustup's home holds
+the toolchains. So each home, and every directory above it, must be owned by you or root and
+writable by nobody else, a read-only mount qualifying as above. Above a home, a root-owned sticky
+directory such as `/tmp` qualifies too, since nobody else can rename or remove your entries in
+it; not as the directory a home that does not exist yet would be created in, where anyone could
+create it first. Otherwise the build is refused with `E_BUILD_UNAVAILABLE` before anything runs,
+as it is for a `~/.cargo` that a umask of 002 left group-writable (`chmod go-w` it). The builder
+is handed each home's resolved path.
+
+**A policy the network cannot take is refused.** The network accepts contract code up to its
+`contractMaxSizeBytes` setting, 131,072 bytes on mainnet. A policy compiles in the exact argument
+values its spec constrains, and validation admits up to 256 KiB of them per rule, which builds to
+more than twice that size. A built policy over the limit is refused with
+`E_BUILD_RESOURCE_LIMIT`, by a disposable worker's build as well, since it could never be uploaded.
+The walkthrough specs' policies build to about 23 KB.
 
 These are deliberately *not* request fields: a caller-chosen timeout is resource exhaustion
 and a caller-chosen builder path is arbitrary execution, so they stay operator configuration
@@ -556,9 +595,14 @@ Its rules (all fail-closed — ambiguity is an error, never a guess):
   can't silently broaden the grant).
 - **Lifetime and call cap are required decisions.** `valid_until_ledger`, or
   `no_expiry_acknowledged: true`; `max_calls`, or `unlimited_calls_acknowledged: true` (absent
-  reads as `false`). Neither answer is an `E_NEEDS_DECISION` finding; both answers to one
-  question (a cap and the unlimited acknowledgement, or an expiry ledger and the no-expiry
-  acknowledgement) are contradictory, an `E_INVALID_DECISION` finding. A refusal lists every
+  reads as `false`). Neither answer is an `E_NEEDS_DECISION` finding. A number that bounds
+  nothing in practice asks the same question: an expiry more than 3,110,400 ledgers (mainnet's
+  `maxEntryTtl`, about 180 days) after the newest ledger in the evidence, or at `4294967295`,
+  needs the no-expiry acknowledgement, and `max_calls` of `4294967295` the unlimited one.
+  Otherwise both answers to one question (a cap and the unlimited acknowledgement, or an expiry
+  ledger and the no-expiry acknowledgement) are contradictory, an `E_INVALID_DECISION` finding.
+  The rationale states the lifetime in ledgers after that evidence ledger, and flags an
+  acknowledged one. A refusal lists every
   finding in `details` under the first one's code. Before v1.0.0 a null `max_calls` alone produced
   an uncapped grant and a contradictory lifetime kept the ledger; those are the breaking changes
   in the [release notes](release-notes/v1.0.0.md).

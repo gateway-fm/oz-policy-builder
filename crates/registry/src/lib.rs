@@ -62,7 +62,7 @@ pub struct RegistrySnapshot {
     /// semantics. Empty is omitted to preserve existing signed snapshot roots.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub target_adapters: BTreeMap<String, TargetAdapterCapability>,
-    /// Audited template families (pre-build identity of generated policies).
+    /// Registered template families (pre-build identity of generated policies).
     pub templates: BTreeMap<String, TemplateCapability>,
     /// Permanently recorded capability revocations, keyed as `policy/<hash>`,
     /// `account/<hash>`, `verifier/<hash>`, `target_adapter/<hash>`, or `template/<family>`.
@@ -831,7 +831,7 @@ impl Registry {
 
     pub fn resolve_policy(&self, wasm_hash: &Hash32) -> Result<&PolicyCapability, RegistryError> {
         let l = self.loaded()?;
-        self.ensure_active("policy", &wasm_hash.to_hex())?;
+        self.ensure_code_not_revoked(wasm_hash)?;
         l.snapshot
             .policies
             .get(&wasm_hash.to_hex())
@@ -840,7 +840,7 @@ impl Registry {
 
     pub fn resolve_account(&self, wasm_hash: &Hash32) -> Result<&AccountCapability, RegistryError> {
         let l = self.loaded()?;
-        self.ensure_active("account", &wasm_hash.to_hex())?;
+        self.ensure_code_not_revoked(wasm_hash)?;
         l.snapshot
             .accounts
             .get(&wasm_hash.to_hex())
@@ -891,7 +891,7 @@ impl Registry {
         wasm_hash: &Hash32,
     ) -> Result<&VerifierCapability, RegistryError> {
         let l = self.loaded()?;
-        self.ensure_active("verifier", &wasm_hash.to_hex())?;
+        self.ensure_code_not_revoked(wasm_hash)?;
         l.snapshot
             .verifiers
             .get(&wasm_hash.to_hex())
@@ -927,14 +927,14 @@ impl Registry {
         }
     }
 
-    /// No binding preserves exact synthesis. A revoked binding remains refused even if
-    /// its entry was removed from the current snapshot.
+    /// No binding preserves exact synthesis. Code revoked under any role is refused, a revoked
+    /// binding included, even if its entry was removed from the current snapshot.
     pub fn resolve_target_adapter(
         &self,
         wasm_hash: &Hash32,
     ) -> Result<Option<ozpb_domain::target_adapters::AdapterSemantics>, RegistryError> {
         let loaded = self.loaded()?;
-        self.ensure_active("target_adapter", &wasm_hash.to_hex())?;
+        self.ensure_code_not_revoked(wasm_hash)?;
         let Some(binding) = loaded.snapshot.target_adapters.get(&wasm_hash.to_hex()) else {
             return Ok(None);
         };
@@ -959,10 +959,11 @@ impl Registry {
             .ok_or_else(|| RegistryError::UnknownTemplate(family.to_string()))
     }
 
-    /// Refuse code revoked under any role. A generated policy build is recognized through its
-    /// template family and by rebuilding it, so it has no entry of its own and no `resolve_*`
-    /// reaches a `policy/<hash>` revocation of it; recognition asks this instead. It refuses
-    /// exactly what `ozpb registry monitor --wasm-hash` reports as revoked.
+    /// Refuse code revoked under any role: a revocation is of the code, whichever role it was
+    /// filed under. Every `resolve_*` of an exact hash asks this first. A generated policy build
+    /// is recognized through its template family and by rebuilding it, so it has no entry of its
+    /// own to resolve, and recognition asks this directly. It refuses exactly what
+    /// `ozpb registry monitor --wasm-hash` reports as revoked.
     pub fn ensure_code_not_revoked(&self, wasm_hash: &Hash32) -> Result<(), RegistryError> {
         let identity = wasm_hash.to_hex();
         for kind in governance::HASH_KINDS {
@@ -1077,6 +1078,16 @@ fn validate_capability_keys(snapshot: &RegistrySnapshot) -> Result<(), RegistryE
         })?;
         match kind {
             "policy" | "account" | "verifier" | "target_adapter" if is_canonical_hash(identity) => {
+                // Filed under another role than the one registering the code, a revocation would
+                // be passed over wherever that role is resolved, and the two maps cannot both
+                // hold the hash. Code no role registers may be revoked under any.
+                if let Some(role) = registered_role(snapshot, identity).filter(|role| *role != kind)
+                {
+                    return Err(RegistryError::Parse(format!(
+                        "revocation {capability} is filed under another role than its code's: \
+                         the code is registered as {role}, so revoke {role}/{identity}"
+                    )));
+                }
             }
             "template" => validate_template_family(identity)?,
             "policy" | "account" | "verifier" | "target_adapter" => {
@@ -1092,6 +1103,22 @@ fn validate_capability_keys(snapshot: &RegistrySnapshot) -> Result<(), RegistryE
         }
     }
     Ok(())
+}
+
+/// The role a code hash is registered under, if any; one at most, once role collisions are
+/// refused.
+fn registered_role(snapshot: &RegistrySnapshot, hash: &str) -> Option<&'static str> {
+    [
+        ("policy", snapshot.policies.contains_key(hash)),
+        ("account", snapshot.accounts.contains_key(hash)),
+        ("verifier", snapshot.verifiers.contains_key(hash)),
+        (
+            "target_adapter",
+            snapshot.target_adapters.contains_key(hash),
+        ),
+    ]
+    .into_iter()
+    .find_map(|(role, registered)| registered.then_some(role))
 }
 
 /// The lowest key present in both maps, or `None` if they are disjoint.
@@ -2836,8 +2863,8 @@ mod tests {
         ));
     }
 
-    /// A generated build has no entry of its own, so no `resolve_*` reaches a revocation of its
-    /// hash. Code revoked under any role is refused by hash alone, as the monitor reports it.
+    /// A generated build has no entry of its own to resolve, so recognition asks by hash alone.
+    /// Code revoked under any role is refused that way, as the monitor reports it.
     #[test]
     fn code_revoked_under_any_role_is_refused_by_hash_alone() {
         let build = sha256(b"a generated policy build");
@@ -2897,6 +2924,104 @@ mod tests {
             registry().ensure_code_not_revoked(&build),
             Err(RegistryError::NotLoaded)
         );
+    }
+
+    /// A revocation is of the code, whichever role it was filed under, so every `resolve_*` of
+    /// an exact hash refuses code revoked under any role, as recognition does.
+    #[test]
+    fn every_resolve_of_a_hash_refuses_code_revoked_under_any_role() {
+        let code = sha256(b"code revoked before any role registered it");
+        for kind in ["policy", "account", "verifier", "target_adapter"] {
+            let mut snapshot = dev::dev_snapshot(network(), 1);
+            snapshot.revocations.insert(
+                format!("{kind}/{}", code.to_hex()),
+                Revocation {
+                    reason: format!("{kind} withdrawn"),
+                    effective_version: 1,
+                },
+            );
+            let mut registry = registry();
+            registry
+                .load(&sign_snapshot(&dev::dev_signing_key(), snapshot).unwrap())
+                .unwrap();
+            let revoked = Some(RegistryError::Revoked {
+                capability: format!("{kind}/{}", code.to_hex()),
+                reason: format!("{kind} withdrawn"),
+            });
+            assert_eq!(registry.resolve_policy(&code).err(), revoked, "{kind}");
+            assert_eq!(registry.resolve_account(&code).err(), revoked, "{kind}");
+            assert_eq!(
+                registry.resolve_account_authority(&code).err(),
+                revoked,
+                "{kind}"
+            );
+            assert_eq!(registry.resolve_verifier(&code).err(), revoked, "{kind}");
+            assert_eq!(
+                registry.resolve_signature_verifier(&code).err(),
+                revoked,
+                "{kind}"
+            );
+            assert_eq!(
+                registry.resolve_target_adapter(&code).err(),
+                revoked,
+                "{kind}"
+            );
+        }
+    }
+
+    /// Filed under another role than the one its code is registered under, a revocation would
+    /// be passed over wherever that role is resolved, so such a snapshot is refused at load. One
+    /// under the code's own role, or of code no role registers, loads.
+    #[test]
+    fn a_snapshot_revoking_registered_code_under_another_role_is_refused() {
+        let mut snapshot = dev::dev_snapshot(network(), 1);
+        let adapter = sha256(b"a reviewed target").to_hex();
+        let semantics = ozpb_domain::target_adapters::soroswap_router();
+        snapshot.target_adapters.insert(
+            adapter.clone(),
+            TargetAdapterCapability {
+                semantics_digest: semantics.digest().unwrap(),
+                implementation: semantics.name,
+                review_reference: "synthetic review".to_string(),
+            },
+        );
+        let registered = [
+            ("policy", snapshot.policies.keys().next().unwrap().clone()),
+            ("account", snapshot.accounts.keys().next().unwrap().clone()),
+            (
+                "verifier",
+                snapshot.verifiers.keys().next().unwrap().clone(),
+            ),
+            ("target_adapter", adapter),
+        ];
+        let load = |revocation: String| {
+            let mut revoking = snapshot.clone();
+            revoking.revocations.insert(
+                revocation,
+                Revocation {
+                    reason: "withdrawn".to_string(),
+                    effective_version: 1,
+                },
+            );
+            registry().load(&sign_snapshot(&dev::dev_signing_key(), revoking).unwrap())
+        };
+        for (role, hash) in &registered {
+            for kind in ["policy", "account", "verifier", "target_adapter"] {
+                let capability = format!("{kind}/{hash}");
+                match load(capability.clone()) {
+                    Ok(_) if kind == *role => {}
+                    Err(RegistryError::Parse(message)) if kind != *role => assert!(
+                        message.contains(&capability) && message.contains(role),
+                        "{message}"
+                    ),
+                    other => panic!("{capability} registered as {role}: {other:?}"),
+                }
+            }
+        }
+        let unregistered = sha256(b"code no role registers").to_hex();
+        for kind in ["policy", "account", "verifier", "target_adapter"] {
+            assert!(load(format!("{kind}/{unregistered}")).is_ok(), "{kind}");
+        }
     }
 
     fn signed_successor(previous: &RegistrySnapshot, mut next: RegistrySnapshot) -> SignedSnapshot {

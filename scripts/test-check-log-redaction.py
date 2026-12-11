@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Drive the log-redaction check through mutated copies of the shipped self-hosting files.
 
-Each case changes one setting that would make the package retain request data, a credential or
-debug output, and requires the check to name it. The unmodified copies must pass, so a check that
-refuses everything fails here too.
+Any change to a reviewed file must be refused until its recorded SHA-256 is updated, including the
+ordinary ways to print the token that no pattern names. Each pattern case changes one setting that
+would make the package retain request data, a credential or debug output, and requires the check
+to name it. The unmodified copies must pass, so a check that refuses everything fails here too.
 """
+import hashlib
 import importlib.util
 from pathlib import Path
 import shutil
@@ -25,7 +27,7 @@ class LogRedactionTests(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
-        for name in redaction.FILES:
+        for name in (*redaction.FILES, redaction.PINS):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / name, target)
@@ -45,8 +47,51 @@ class LogRedactionTests(unittest.TestCase):
         self.assertTrue(any(pattern in problem for problem in problems),
                         f"expected a problem naming {pattern!r}, got {problems}")
 
+    def review(self, name):
+        """Record a reviewed file's current SHA-256, as a reviewer does after reading its change."""
+        digest = hashlib.sha256((self.root / name).read_bytes()).hexdigest()
+        pins = self.root / redaction.PINS
+        pins.write_text("".join(f"{digest}  {name}\n" if line.endswith(f"  {name}") else f"{line}\n"
+                                for line in pins.read_text().splitlines()))
+
     def test_shipped_files_pass(self):
         self.assertEqual(redaction.check(self.root), [])
+
+    # The review pin: what the patterns below cannot see still needs a reviewer.
+
+    def test_any_change_to_a_reviewed_file_is_refused_until_it_is_reviewed(self):
+        self.assertNotIn(redaction.LOCK, redaction.REVIEWED)
+        self.assertEqual(set(redaction.REVIEWED), set(redaction.FILES) - {redaction.LOCK})
+        for name in redaction.REVIEWED:
+            with self.subTest(name=name):
+                self.setUp()
+                self.append(name, "\n")
+                self.refused(f"{name} changed since its log-redaction review")
+                self.review(name)
+                self.assertEqual(redaction.check(self.root), [])
+
+    def test_ordinary_ways_to_print_the_token_are_refused_by_the_review(self):
+        for line in ('copy=$(cat "$token_file")\necho "$copy" >&2', "export", "/usr/bin/env >&2",
+                     "cat <<EOF >&2\n$OZPB_HTTP_BEARER_TOKEN\nEOF"):
+            with self.subTest(line=line):
+                self.setUp()
+                self.edit(redaction.ENTRYPOINT, "export OZPB_HTTP_BEARER_TOKEN\n",
+                          f"export OZPB_HTTP_BEARER_TOKEN\n{line}\n")
+                self.refused(f"{redaction.ENTRYPOINT} changed since its log-redaction review")
+
+    def test_the_pins_name_each_reviewed_file_once(self):
+        pins = (self.root / redaction.PINS).read_text()
+        first = pins.splitlines()[0]
+        for changed, needle in (
+            (pins.replace(first + "\n", ""), "must pin exactly"),
+            (pins + f"{'0' * 64}  {redaction.LOCK}\n", "must pin exactly"),
+            (pins + first + "\n", "one line per file"),
+            (pins.replace(first, first.upper()), "one line per file"),
+            (pins.replace(first, first.replace("  ", " ")), "one line per file"),
+        ):
+            with self.subTest(changed=changed):
+                (self.root / redaction.PINS).write_text(changed)
+                self.refused(needle)
 
     def test_the_real_tree_passes_through_the_command_line(self):
         result = subprocess.run([sys.executable, str(HERE / "check-log-redaction.py")],
@@ -132,6 +177,7 @@ class LogRedactionTests(unittest.TestCase):
 
     def test_compose_flow_style_logging_is_accepted(self):
         self.edit(redaction.COMPOSE, "    logging:\n      driver: none\n", "    logging: {driver: none}\n", count=2)
+        self.review(redaction.COMPOSE)
         self.assertEqual(redaction.check(self.root), [])
 
     def test_proxy_printing_its_environment_is_refused(self):
@@ -233,6 +279,7 @@ class LogRedactionTests(unittest.TestCase):
                 self.setUp()
                 self.edit(redaction.ENTRYPOINT, "export OZPB_HTTP_BEARER_TOKEN\n",
                           f"export OZPB_HTTP_BEARER_TOKEN\n{line}\n")
+                self.review(redaction.ENTRYPOINT)
                 self.assertEqual(redaction.check(self.root), [])
 
     # The binaries: a log subscriber is what would make the server's own events reach stderr.

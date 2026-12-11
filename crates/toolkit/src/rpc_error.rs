@@ -4,7 +4,9 @@ use ozpb_api_types::ToolError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RpcErrorText {
     /// A stdio server: one user, reading an endpoint they named, in their own trust domain, as
-    /// the CLI does. The endpoint's words are theirs, and the useful part of the error.
+    /// the CLI does. The endpoint's words are theirs, and the useful part of the error, quoted
+    /// bounded where the source library reads them ([`ozpb_source_rpc::quoted_text`]); any
+    /// control character left in the message is escaped here, so no reply can drive a terminal.
     Verbatim,
     /// A hosted server: the endpoint is the operator's, and its words reach whoever holds the
     /// token. A transport error quotes the URL, path included, where providers put API keys; a
@@ -35,8 +37,8 @@ pub fn rpc_tool_err(error: ozpb_source_rpc::RpcError, text: RpcErrorText) -> Too
     use ozpb_source_rpc::RpcError as E;
     let code = rpc_error_code(&error);
     let message = match (text, &error) {
-        (RpcErrorText::Verbatim, _)
-        | (
+        (RpcErrorText::Verbatim, _) => escape_controls(&error.to_string()),
+        (
             RpcErrorText::Withheld,
             E::EnvelopeTooLarge(_)
             | E::EnvelopeParse(_)
@@ -58,4 +60,17 @@ pub fn rpc_tool_err(error: ozpb_source_rpc::RpcError, text: RpcErrorText) -> Too
         }
     };
     ToolError::new(code, message)
+}
+
+/// `text` with every control character written as its escape.
+fn escape_controls(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_control() {
+            escaped.extend(character.escape_default());
+        } else {
+            escaped.push(character);
+        }
+    }
+    escaped
 }
