@@ -229,3 +229,52 @@ fn record_uses_a_private_source_file_and_preserves_a_missing_transaction() {
     assert_eq!(reads.len(), 2);
     assert_eq!(reads[1]["method"], "getTransaction");
 }
+
+#[test]
+fn record_reports_a_malformed_transaction_hash_as_one_before_any_read() {
+    // A named source withholds what the read reports, as though its endpoint had answered badly,
+    // so the caller's own hash is checked first. Both ways of naming the endpoint say the same.
+    let endpoint = preflight_rpc::CountingEndpoint::bind();
+    let dir = tempfile::tempdir().expect("private sources");
+    let file = dir.path().join("sources.json");
+    std::fs::write(
+        &file,
+        serde_json::json!({
+            "wallet": {"rpc_url": endpoint.url, "network_passphrase": preflight_rpc::NETWORK}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let named: [&std::ffi::OsStr; 4] = [
+        "--rpc-source".as_ref(),
+        "wallet".as_ref(),
+        "--rpc-sources".as_ref(),
+        file.as_os_str(),
+    ];
+    let direct: [&std::ffi::OsStr; 2] = ["--rpc-url".as_ref(), endpoint.url.as_ref()];
+    let malformed = [
+        "not-a-hash".to_string(),
+        "a".repeat(63),
+        "a".repeat(65),
+        format!("0x{}", "a".repeat(64)),
+        format!("{} ", "a".repeat(64)),
+    ];
+    for source in [&named[..], &direct[..]] {
+        for hash in &malformed {
+            let output = Command::new(env!("CARGO_BIN_EXE_ozpb"))
+                .arg("record")
+                .args(source)
+                .args(["--network", preflight_rpc::NETWORK, "--tx-hash", hash])
+                .output()
+                .expect("run CLI");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{hash:?}: {stderr}");
+            assert!(
+                stderr
+                    .contains("E_RPC: transaction hash must be exactly 64 hexadecimal characters"),
+                "{hash:?}: {stderr}"
+            );
+        }
+    }
+    assert_eq!(endpoint.connections(), 0);
+}
