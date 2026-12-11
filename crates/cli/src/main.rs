@@ -502,6 +502,12 @@ fn main() -> Result<()> {
             operation_index,
             allow_failed,
         } => {
+            // Checked before the read, as the MCP server does: a named source withholds the
+            // read's refusals as though the endpoint had answered badly, and this one is the
+            // caller's own input.
+            if ozpb_domain::Hash32::from_hex(&tx_hash).is_err() {
+                anyhow::bail!("E_RPC: transaction hash must be exactly 64 hexadecimal characters");
+            }
             let snapshot = match (rpc_url, rpc_source, rpc_sources) {
                 (Some(url), None, None) => {
                     get_transaction(&HttpTransport::new(url), &network, &tx_hash)?
