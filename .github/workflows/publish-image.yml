@@ -6,7 +6,7 @@ name: publish image
 # It deploys nothing and runs no service. A pull request that changes this file runs the same
 # build and checks on both architectures without logging in or pushing.
 #
-# Docker Hub credentials are scoped to release steps. PR builds use a read-only GitHub token.
+# Docker Hub logins (OIDC, short-lived) are scoped to release steps and logged out after each. PR builds use a read-only GitHub token.
 # A tag on Docker Hub can be created or moved by anyone with push access, so no step reads one to
 # decide what to publish: each platform digest is the one this attempt's own push reported, the
 # index is built from those digests and attested, and only then does the release tag move to it
@@ -113,6 +113,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+      id-token: write
     env:
       ARCH: ${{ matrix.arch }}
       # Through the environment, not interpolated into scripts: the tag comes from the event
@@ -190,14 +191,17 @@ jobs:
           case "$worker_image" in sha256:*) ;; *) worker_image="sha256:$worker_image" ;; esac
           systemd-run --user --scope --quiet -p Delegate=yes \
             python3 scripts/test-worker-containment.py --image "$worker_image"
+      - name: log in to Docker Hub (OIDC)
+        if: github.event_name == 'release'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_LEGACY }}
+        with:
+          username: gatewayfm
       - name: stage this architecture's images
         if: github.event_name == 'release'
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
           trap 'docker logout docker.io' EXIT
           # Tags of this attempt alone: a tag already there is overwritten by this push, or the
           # push fails where tags are immutable. The digest kept is the one the push reported.
@@ -250,14 +254,16 @@ jobs:
         with:
           name: image-digests-arm64-attempt-${{ github.run_attempt }}
           path: image-digests/arm64
+      - name: log in to Docker Hub (OIDC)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_LEGACY }}
+        with:
+          username: gatewayfm
       - name: index exactly the platform digests this attempt pushed
         id: index
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
           trap 'docker logout docker.io' EXIT
           suffix="$RELEASE_TAG-index-run-$GITHUB_RUN_ID-attempt-$GITHUB_RUN_ATTEMPT"
           api_digest=$(bash scripts/release-oci.sh index "$REPOSITORY" "$REPOSITORY:$suffix" \
@@ -284,17 +290,20 @@ jobs:
           create-storage-record: false
       # Only after both attestations exist. A release tag an earlier attempt already moved is kept
       # only if this workflow attested what it names for this commit and tag.
+      - name: log in to Docker Hub (OIDC)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        env:
+          DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID_LEGACY }}
+        with:
+          username: gatewayfm
       - name: move the release tags to the attested indexes
         id: promote
         env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           API_DIGEST: ${{ steps.index.outputs.api_digest }}
           PROXY_DIGEST: ${{ steps.index.outputs.proxy_digest }}
         run: |
           set -euo pipefail
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
           trap 'docker logout docker.io' EXIT
           revision=$(git rev-parse --verify 'HEAD^{commit}')
           api=$(bash scripts/release-oci.sh promote "$REPOSITORY" "$RELEASE_TAG" "$API_DIGEST" "$revision")
