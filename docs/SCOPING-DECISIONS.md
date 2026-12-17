@@ -36,8 +36,8 @@ finding is listed in the refusal's `details`.
 | Decision | Fields | Safety meaning |
 | --- | --- | --- |
 | Who may act | `delegate_signers` (one or more `{"delegated": {"address": "G…"}}`), `predicate`: `any_of`, `all_of` or `{"threshold": {"n": N}}` | The policy checks it before it looks at the call. It is never inferred from the account that signed the recording. Named signer sets are strict: a signer added to the rule later does not widen the grant. External-verifier signers are refused. |
-| How long | `valid_until_ledger`, or `no_expiry_acknowledged: true` | A ledger number, not a time. No expiry is a high-blast-radius choice and is shown as one. |
-| How many calls | `max_calls`, or `unlimited_calls_acknowledged: true` | Counted per installation: reinstalling starts a new count. Unlimited is high blast radius. |
+| How long | `valid_until_ledger`, or `no_expiry_acknowledged: true` | A ledger number, not a time. No expiry is a high-blast-radius choice and is shown as one, as is a lifetime of about 180 days or more, which the user accepts by its length. |
+| How many calls | `max_calls`, or `unlimited_calls_acknowledged: true` | Counted per installation: reinstalling starts a new count. Unlimited is high blast radius, and a cap of 2,147,483,647 or more counts as unlimited. |
 | Which account | `selected_authorizer`, in the synthesis request: over MCP only when a recording has several authorizers; on the CLI `--selected-authorizer` is always required | Must be a recognized smart account; an ordinary `G…` account is refused. |
 | A name | `grant_name` | Names the context rule. |
 
@@ -167,7 +167,9 @@ The [`policy-builder` skill](../skills/policy-builder/SKILL.md) asks before it c
 4. The **Confirm before deploy** card sets each bound you chose beside the recorded value, with
    how many times larger it is, under **Not constrained**. It lists under **High blast radius**
    every `any_value` argument, every widening you rated `high` — every bound with no finite top
-   among them, except on an adapter-declared minimum output — no expiry and no cap.
+   among them, except on an adapter-declared minimum output — no expiry (an expiry at the last
+   ledger included), no cap (a cap of 2147483647 or more included) and a long lifetime you
+   accepted, with its length in days.
 
 When the grant is meant for the wallet integration, the skill says so while asking, because the
 wallet accepts one narrow grant shape, with no widening and no spending limit

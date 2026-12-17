@@ -268,8 +268,8 @@ order:
    [G14](MAINNET-GATES.md#g14-security-review).
 8. The custodians sign a successor version of the mainnet registry whose template-pack review
    reference adds the audit report to OpenZeppelin's review, and carries any template-pack
-   change the remediation made. It is signed whether or not the template pack changed, since the
-   design has the template pack "audited once, with OpenZeppelin review"
+   change the remediation made. It is signed whether or not the template pack changed, since its
+   review reference is what records the audit
    ([architecture §5](architecture.md#5-why-generated-policies-stay-small-and-auditable),
    [making and signing a version](REGISTRY-GOVERNANCE.md#making-and-signing-a-version)). Once it
    is published, `ozpb registry monitor` reports it to an operator still on version 1 as a newer

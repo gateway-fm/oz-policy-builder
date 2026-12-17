@@ -928,3 +928,44 @@ fn verify_refuses_a_checkpoint_older_than_the_floor() {
         checkpoint
     );
 }
+
+/// A registry file that names a key twice is refused, not read as its last value: a custodian
+/// who reads the first of two entries for one template would otherwise sign the root of the
+/// other.
+#[test]
+fn a_registry_file_that_names_a_key_twice_is_refused() {
+    let work = tempfile::tempdir().unwrap();
+    let snapshot = serde_json::to_value(genesis()).unwrap();
+    let (name, first) = snapshot["templates"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .next()
+        .map(|(name, entry)| (name.clone(), entry.clone()))
+        .expect("the draft names a template");
+    let mut shadow = first;
+    shadow["review_reference"] = serde_json::json!("reviewed: shown first, signed never");
+    let text = serde_json::to_string_pretty(&snapshot).unwrap().replacen(
+        "\"templates\": {",
+        &format!(
+            "\"templates\": {{\n{}: {},",
+            serde_json::to_string(&name).unwrap(),
+            serde_json::to_string(&shadow).unwrap()
+        ),
+        1,
+    );
+    let path = work.path().join("repeated.json");
+    std::fs::write(&path, text).unwrap();
+    let output = ozpb([
+        "registry".as_ref(),
+        "sign".as_ref(),
+        "--snapshot".as_ref(),
+        path.as_os_str(),
+        "--print-root".as_ref(),
+    ]);
+    refused(
+        &output,
+        "a snapshot naming a template twice",
+        "duplicate key",
+    );
+}

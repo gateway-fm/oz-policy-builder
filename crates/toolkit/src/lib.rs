@@ -24,6 +24,8 @@ use ozpb_registry::{Registry, RegistryCheckpoint, RegistryError, RootPolicy, Sig
 use ozpb_synthesizer::{synthesize, SynthesisInput, UserDecisions};
 use std::collections::BTreeMap;
 
+mod json;
+pub use json::from_json_text;
 mod rpc_error;
 pub use rpc_error::{rpc_error_code, rpc_tool_err, RpcErrorText};
 mod verification;
@@ -465,7 +467,7 @@ pub fn registry_trust_from_roots_json(
         #[serde(default)]
         checkpoint: Option<RegistryCheckpoint>,
     }
-    let config: RootConfig = serde_json::from_str(roots_json).map_err(|error| {
+    let config: RootConfig = from_json_text(roots_json.as_bytes()).map_err(|error| {
         ToolError::new(
             EC::ERegistryRootPolicy,
             format!("invalid registry roots JSON: {error}"),
@@ -843,6 +845,43 @@ mod tests {
         let trust = registry_trust_from_roots_json(&roots_json, 0)
             .expect("a sound root must configure registry trust");
         assert_eq!(trust.root_policy.threshold, 1);
+    }
+
+    #[test]
+    fn registry_roots_refuse_repeated_keys_in_both_maps() {
+        let sound = hex::encode(registry_dev::dev_root_verifying_bytes());
+        let custodian = format!(r#""governance":"{sound}""#);
+        let revocation = r#""entry":{"reason":"fixture","effective_version":"1"}"#;
+        let root = "00".repeat(32);
+        let config = |keys: &str, revocations: &str| {
+            format!(
+                r#"{{"threshold":1,"keys":{{{keys}}},"checkpoint":{{"version":"1","log_index":"1","root":"{root}","revocations":{{{revocations}}}}}}}"#
+            )
+        };
+
+        let trust = registry_trust_from_roots_json(&config(&custodian, revocation), 0)
+            .expect("unique keys configure trust");
+        assert_eq!(trust.root_policy.keys.len(), 1);
+        assert_eq!(trust.checkpoint.expect("checkpoint").revocations.len(), 1);
+
+        for (roots, key) in [
+            (
+                config(&format!("{custodian},{custodian}"), revocation),
+                "governance",
+            ),
+            (
+                config(&custodian, &format!("{revocation},{revocation}")),
+                "entry",
+            ),
+        ] {
+            let error = registry_trust_from_roots_json(&roots, 0)
+                .expect_err("repeated keys must be refused");
+            assert_eq!(error.code, EC::ERegistryRootPolicy);
+            assert!(
+                error.message.contains(&format!("duplicate key `{key}`")),
+                "{error}"
+            );
+        }
     }
 
     #[test]

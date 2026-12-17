@@ -505,7 +505,7 @@ behavior and an audit of the synthesizer itself; free-form LLM code generation (
 in the existing pollywallet prototype) can satisfy neither. A small library of **vetted
 constraint snippets** (signer predicate incl. strict-set check, function assert,
 tuple-equality assert, bound assert, address allowlist, call-count with storage, window
-check) is written by hand once, reviewed with OpenZeppelin, audited, and then *assembled* —
+check) is written by hand once, small enough to review as a whole, and then *assembled* —
 not authored — per policy.
 
 **Specialization model:** generated policies use **immutable per-grant specialization** —
@@ -732,7 +732,7 @@ they require a fresh check and enforce simulation before signing.
 
 > **Scope: Tranche 1 for `record` and `synthesize`; later milestones for the rest.** The first milestone contracts an MCP server v0 exposing recording and synthesis. The remaining tools described below — dry-run, authority-surface and install-intent — belong to the milestones that deliver the components behind them.
 
-One codebase and executable image built on the official Rust MCP SDK (`rmcp` 2.x), exposing
+One codebase and executable image built on the official Rust MCP SDK (`rmcp` 3.x), exposing
 the pipeline as deterministic tools. Transports: **stdio** (local/dev, Claude Code default;
 single process in the user's trust domain) and **streamable HTTP** (hosted, versioned
 endpoint; API role + isolated sandbox-worker role, §3).
@@ -1091,7 +1091,7 @@ positioning of this project against it:
 | Pollywallet piece | Verdict | Rationale |
 |---|---|---|
 | Wallet shell, passkey flows, relayer proxy, `add_context_rule` install UX | **Adopt** | Proven UX for exactly the right install flow on the OZ stack |
-| Tx analyzer (`tx-analyzer.ts`, TS, envelope-level) | **Replace** with Rust recorder via MCP | Needs meta v3/v4 + events + state diffs + Protocol 27 credentials + authorizer selection + evidence preservation; belongs in the audited core, not per-wallet TS |
+| Tx analyzer (`tx-analyzer.ts`, TS, envelope-level) | **Replace** with Rust recorder via MCP | Needs meta v3/v4 + events + state diffs + Protocol 27 credentials + authorizer selection + evidence preservation; belongs in the core the audit covers, not per-wallet TS |
 | Policy schema (`pollywallet-policy/v0`) | **Extend → supersede** | Same philosophy (deterministic, versioned, default-deny); PolicySpec v1 adds the mandatory signer predicate, tuple correlations, provenance, account identity, state invariants; migration documented |
 | AI-streaming Rust codegen + auto-fix loop | **Replace** with deterministic template codegen | Non-deterministic, unauditable-by-construction; the RFP requires deterministic behavior and an audited synthesizer |
 | Cloudflare Rust sandbox compile/test | **Replace** with reproducible pinned-toolchain builds + four-layer harness | Determinism and local reproducibility over hosted convenience |
@@ -1172,7 +1172,7 @@ not exist yet, so the paths are split:
 
 - **Reviewed deployed contracts:** exact wasm hash → signed registry entry → reviewed
   source/build/audit and capability set.
-- **Toolkit-generated policies:** PolicySpec → **normalized codegen-input hash** → audited
+- **Toolkit-generated policies:** PolicySpec → **normalized codegen-input hash** → reviewed
   **template-family capability algebra** (the template pack's reviewed entry *records* which
   predicate/constraint capabilities an instantiation implements. **Synthesis** is what resolves
   it: it loads the signed snapshot, resolves the family, and stamps the entry's capability-schema
@@ -1302,9 +1302,13 @@ a network, and the harness reuses the same fixture adapters.
   canonical hashing), canonical XDR bytes wherever an XDR form exists, JCS-style canonical
   JSON elsewhere, `#[serde(deny_unknown_fields)]` on every closed schema.
 
-**Errors.** Library crates use `thiserror` enums marked `#[non_exhaustive]`; the stable
-machine-readable `E_*` codes live once in `api-types`, with `From` conversions applied at
-the shell boundary only. `anyhow` is permitted in binaries, banned in libraries. Panicking
+**Errors.** Library crates use `thiserror` enums, exhaustive inside the workspace on purpose:
+the crates share one version and ship together, so a variant added to an error makes the
+compiler point at every `match` in another crate that must now decide what it means, where
+`#[non_exhaustive]` would let that match's wildcard arm take it unseen. The exception is the
+wire's `ErrorCode`, which clients outside the workspace match, and which grows by codes they
+must expect. The stable machine-readable `E_*` codes live once in `api-types`, with `From`
+conversions applied at the shell boundary only. `anyhow` is permitted in binaries, banned in libraries. Panicking
 is a *contract-template mechanism* (Soroban rejection semantics) and a bug everywhere else —
 clippy's `unwrap_used`/`expect_used` lints are `deny` in core crates.
 
@@ -1367,8 +1371,9 @@ The safety-critical surface is deliberately minimized, in three rings:
    stateful value logic wherever possible.
 2. **Ring 1 — the template snippet library**: a fixed, small, hand-written set of constraint
    idioms (signer predicate with strict-set check, function/tuple asserts, allowlists,
-   bounds, call-count, window). This is audited once, with OpenZeppelin review, and is the
-   *only* source of generated statements. Its reviewed capability algebra is what the
+   bounds, call-count, window). It is small enough to review as a whole, is in the external
+   audit's scope ([AUDIT-SCOPE.md](AUDIT-SCOPE.md)), and is the *only* source of generated
+   statements. Its reviewed capability algebra is what the
    generated-artifact verification path relies on (§4.10).
 3. **Ring 2 — per-policy assembly**: mechanical composition of Ring-1 snippets from the
    PolicySpec, with all recorded values embedded as encoded literals. No novel logic can
@@ -1801,7 +1806,7 @@ for anyone to run, fork or maintain, and Gateway operates no service for it.
 | Contracts / generated code | Rust, `#![no_std]`, `soroban-sdk` **+ `stellar-accounts`** (both version-matched to the pinned audited release; recorded in the BuildManifest) |
 | Policy primitives | OpenZeppelin `stellar-accounts` (audited release; MIT) — `spending_limit`, `simple_threshold`, `weighted_threshold` + `Policy` trait, resolved by reviewed wasm hash via the capability registry |
 | Core toolkit | Rust workspace: `stellar-xdr` 27.x, `stellar-rpc-client` 27.x, `stellar-strkey`; property testing via `proptest`; independent reference evaluator crate |
-| MCP | official Rust SDK `rmcp` 2.x — stdio + streamable HTTP, typed schemas (`schemars`), structured outputs, elicitation |
+| MCP | official Rust SDK `rmcp` 3.x — stdio + streamable HTTP, typed schemas (`schemars`), structured outputs, elicitation |
 | Agent skill | Claude plugin (`skills/policy-builder/SKILL.md` + manifest-bundled MCP server); portable skill text for other frameworks |
 | Wallet | pollywallet (TanStack/React) + `smart-account-kit`; OZ Relayer Channels for submission (direct RPC fallback) |
 | RPC | any Stellar RPC (config; hosted service allowlists endpoints); Gateway public mainnet/testnet endpoints as defaults |
