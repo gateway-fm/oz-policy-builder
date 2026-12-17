@@ -2468,9 +2468,8 @@ mod tests {
         }
     }
 
-    /// Evidence can come from the caller, and a bundle may claim any ledger. Counted from the
-    /// newest, one claiming a late ledger would carry the line past any expiry before it; counted
-    /// from the oldest, a claim can only make synthesis ask sooner.
+    /// An additional late observation cannot move the lifetime boundary while the evidence
+    /// retains an earlier ledger. The bundle does not establish the current network ledger.
     #[test]
     fn a_late_evidence_ledger_does_not_carry_the_line_past_an_expiry() {
         let mut i = input();

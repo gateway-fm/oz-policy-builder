@@ -379,13 +379,14 @@ Reply "confirm" to hand off exactly this grant, or tell me what to change.
   it has no maximum. Write the recorded value as an ungrouped decimal. A rating stays the user's
   however large a finite bound is, so this comparison is how the card shows a cap far beyond
   what was recorded.
-- **High blast radius** lists every `any_value` argument, whether user-widened or
-  adapter-derived. An adapter derives `any_value` for a caller-chosen argument such as a swap
-  deadline; its provenance names the adapter but carries no blast-radius field, and accepting
-  any value is still a high-blast-radius decision. Name the argument and the adapter. Also list
-  every widening the user rated `high`, no expiry and no call cap, including an expiry at
-  `4294967295` and a cap of `2147483647` or more, and a long lifetime the user accepted, with
-  its length in days.
+- **High blast radius** puts every applicable item on one line, separated by ` | `.
+  Use `no expiry` for no expiry or ledger `4294967295`, `no call cap` for an omitted call
+  cap, `call cap <N> treated as unlimited` for a cap of `2147483647` or more, and
+  `long lifetime about <D> days` with the duration in the synthesis rationale. For an
+  unconstrained argument use `function arg[i] on <full contract address> accepts any value`.
+  Append `(adapter: <name>)` to an adapter-derived item. For every other widening the user
+  rated high, use `function arg[i] on <full contract address> high widening`. Use `none`
+  when no item applies.
 - **Dry-run layers** names all four layers. Before deployment the reference layer reads what
   `reference_suite` reported (whether every case agrees, any missing or permit-only class, any
   unmodeled reviewed policy), labelled as `reference_suite`, not as a layer status; the other

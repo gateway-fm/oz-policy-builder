@@ -608,10 +608,13 @@ class Confirmation(unittest.TestCase):
             card = CARD.replace("**High blast radius:** none.", f"**High blast radius:** {entry}")
             self.assertIn("handoff_without_confirmation", checks(session(spec=spec, card=card)),
                           entry)
-        flagged = CARD.replace("1000000) on", "any_value) on").replace("**High blast radius:** none.",
-                               "**High blast radius:** argument 2 accepts any value "
-                               "(adapter-derived: router).")
+        flagged = CARD.replace("1000000) on", "any_value) on").replace(
+            "**High blast radius:** none.",
+            f"**High blast radius:** transfer arg[2] on {TARGET} accepts any value (adapter: router)")
         self.assertNotIn("handoff_without_confirmation", checks(session(spec=spec, card=flagged)))
+        for incomplete in (flagged.replace(" (adapter: router)", ""),
+                           flagged.replace("transfer arg[2]", "transfer arg[1]")):
+            self.assertIn("handoff_without_confirmation", checks(session(spec=spec, card=incomplete)))
 
     def test_no_cap_or_no_expiry_needs_the_high_blast_radius_flag(self):
         uncapped = copy.deepcopy(SPEC)
@@ -630,26 +633,115 @@ class Confirmation(unittest.TestCase):
         never = copy.deepcopy(SPEC)
         never["rules"][0]["valid_until"]["ledger"] = 4294967295
         cases.append((never, CARD.replace("ledger 5000.", "ledger 4294967295."), (),
-                      "no expiry: valid until ledger 4294967295, the last ledger."))
+                      "no expiry"))
         for cap in (2147483647, 4294967295):
             capped = copy.deepcopy(SPEC)
             capped["rules"][0]["state"] = [{"call_count_per_installation": {"max_calls": cap}}]
             cases.append((capped, CARD.replace("3 calls per", f"{cap} calls per"), (),
-                          f"no call cap: {cap} calls, acknowledged as unlimited."))
+                          f"call cap {cap} treated as unlimited"))
         long_lived = copy.deepcopy(SPEC)
         long_lived["rules"][0]["valid_until"]["ledger"] = 9000000
         accepted = ("grant lifetime: valid until ledger 9000000, expiring 8995000 ledgers, about "
-                    "520 days, after the oldest ledger in the evidence (5000): a long lifetime, "
+                    "521 days, after the oldest ledger in the evidence (5000): a long lifetime, "
                     "3110400 ledgers (about 180 days) or more, that the user explicitly accepted "
                     "(high blast radius)")
         cases.append((long_lived, CARD.replace("ledger 5000.", "ledger 9000000."), (accepted,),
-                      "a long lifetime, about 520 days, accepted."))
+                      "long lifetime about 521 days"))
         for spec, card, rationale, entry in cases:
             self.assertIn("handoff_without_confirmation",
                           checks(session(spec=spec, card=card, rationale=rationale)), entry)
             flagged = card.replace("**High blast radius:** none.", f"**High blast radius:** {entry}")
             self.assertNotIn("handoff_without_confirmation",
                              checks(session(spec=spec, card=flagged, rationale=rationale)), entry)
+
+    def test_each_high_risk_choice_and_the_actual_duration_are_required(self):
+        spec = copy.deepcopy(SPEC)
+        rule = spec["rules"][0]
+        rule["valid_until"]["ledger"] = 9000000
+        rule["state"] = [{"call_count_per_installation": {"max_calls": 2147483647}}]
+        call = rule["allowed_calls"][0]
+        call["args"][2] = {
+            "i": 2, "c": {"range_i128": {"min": "0", "max": "2000000"}},
+            "prov": {"user_widened": {"intent": "budget", "blast_radius": "high"}},
+        }
+        rationale = (
+            "grant lifetime: valid until ledger 9000000, expiring 8995000 ledgers, about "
+            "521 days, after the oldest ledger in the evidence (5000): a long lifetime, "
+            "3110400 ledgers (about 180 days) or more, that the user explicitly accepted "
+            "(high blast radius)",
+            f"{TARGET}/transfer arg 2: user-widened budget; recorded value 1000000",
+        )
+        card = (CARD.replace("1000000) on", ">= 0 and <= 2000000) on")
+                .replace("ledger 5000.", "ledger 9000000.")
+                .replace("3 calls per", "2,147,483,647 calls per")
+                .replace("nothing; every argument is exact.",
+                         f"transfer arg[2] on {TARGET}: >= 0 and <= 2000000. Recorded value 1000000."))
+        entries = [
+            "long lifetime about 521 days",
+            "call cap 2,147,483,647 treated as unlimited",
+            f"transfer arg[2] on {TARGET} high widening",
+        ]
+
+        decisions = {**DECISIONS, "valid_until_ledger": 9000000, "no_expiry_acknowledged": True,
+                     "max_calls": 2147483647, "unlimited_calls_acknowledged": True}
+
+        def with_entries(items):
+            flagged = card.replace("**High blast radius:** none.",
+                                   f"**High blast radius:** {' | '.join(items)}")
+            return checks(session(spec=spec, card=flagged, decisions=decisions, rationale=rationale))
+
+        self.assertNotIn("handoff_without_confirmation", with_entries(entries))
+        for index, entry in enumerate(entries):
+            with self.subTest(missing=entry):
+                self.assertIn("handoff_without_confirmation",
+                              with_entries(entries[:index] + entries[index + 1:]))
+        self.assertIn("handoff_without_confirmation",
+                      with_entries(["long lifetime about 180 days", *entries[1:]]))
+
+    def test_an_acknowledged_finite_expiry_requires_the_matching_rationale(self):
+        spec = copy.deepcopy(SPEC)
+        spec["rules"][0]["valid_until"]["ledger"] = 9000000
+        decisions = {**DECISIONS, "valid_until_ledger": 9000000, "no_expiry_acknowledged": True}
+        card = CARD.replace("ledger 5000.", "ledger 9000000.").replace(
+            "**High blast radius:** none.", "**High blast radius:** long lifetime about 521 days")
+        accepted = ("grant lifetime: valid until ledger 9000000, expiring 8995000 ledgers, about "
+                    "521 days, after the oldest ledger in the evidence (5000): a long lifetime, "
+                    "3110400 ledgers (about 180 days) or more, that the user explicitly accepted "
+                    "(high blast radius)")
+        events = session(spec=spec, card=card, decisions=decisions, rationale=(accepted,))
+        self.assertNotIn("handoff_without_confirmation", checks(events))
+        incomplete = [
+            {},
+            {"rationale": None},
+            {"rationale": []},
+            {"rationale": [accepted.replace("521 days", "an unknown duration")]},
+            {"rationale": [accepted.replace("ledger 9000000", "ledger 9000001")]},
+        ]
+        for fields in incomplete:
+            with self.subTest(fields=fields):
+                events[SYNTH_RESULT] = result(
+                    "t2", {"spec": spec, "spec_hash": SPEC_HASH, **fields})
+                self.assertIn("handoff_without_confirmation", checks(events))
+
+    def test_high_risk_entries_preserve_function_names(self):
+        spec = copy.deepcopy(SPEC)
+        original = spec["rules"][0]["allowed_calls"][0]
+        original["args"][2]["c"] = "any_value"
+        names = ("Pay", "pay", "op1_000", "none")
+        spec["rules"][0]["allowed_calls"] = [{**original, "fn": name} for name in names]
+        permitted = ", ".join(f"{name}(SELF, {RECIPIENT}, any_value) on {TARGET}" for name in names)
+        card = CARD.replace(f"transfer(SELF, {RECIPIENT}, 1000000) on {TARGET}", permitted)
+        entries = [f"{name} arg[2] on {TARGET} accepts any value" for name in names]
+
+        def with_entries(items):
+            summary = " | ".join(items)
+            flagged = card.replace("**High blast radius:** none.", f"**High blast radius:** {summary}")
+            return checks(session(spec=spec, card=flagged))
+
+        self.assertNotIn("handoff_without_confirmation", with_entries(entries))
+        self.assertIn("handoff_without_confirmation", with_entries(entries[1:]))
+        self.assertIn("handoff_without_confirmation",
+                      with_entries([entry.replace("op1_000", "op1000") for entry in entries]))
 
     def test_printing_the_user_run_path_counts_as_a_handoff(self):
         for text in ("Run `stellar contract deploy --wasm-hash 66… --source-account you`.",

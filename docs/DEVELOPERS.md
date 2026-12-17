@@ -200,11 +200,12 @@ ozpb capture-target --request capture-request.json --rpc-sources rpc-sources.jso
 ```
 
 The CLI refuses a spec file, a request file that carries a spec, or a registry snapshot, change
-set, signature or checkpoint, in which any object names a key twice. Read into a generic value or
-a map, `serde_json` keeps the last of the two without a word, while another reader, or a person
-reading down the file, may take the first, so such a text does not say which document it is. Over
-MCP the transport parses each message before the server sees it, and a key repeated in a tool's
-arguments keeps its last value.
+set, signature or checkpoint in which any object names a key twice. Both the CLI and the server
+also refuse repeated keys in registry roots files, including checkpoints embedded in those files.
+Read into a generic value or a map, `serde_json` keeps the last of the two without a word, while
+another reader, or a person reading down the file, may take the first, so such a text does not say
+which document it is. Over MCP the transport parses each message before the server sees it, and a
+key repeated in a tool's arguments keeps its last value.
 
 Registry custodians and the operators who pin their roots use `ozpb registry`: `keygen` (a new
 0600 custodian key; prints only the public key), `successor` (the next unsigned version from the
