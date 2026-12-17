@@ -596,15 +596,20 @@ Its rules (all fail-closed — ambiguity is an error, never a guess):
   can't silently broaden the grant).
 - **Lifetime and call cap are required decisions.** `valid_until_ledger`, or
   `no_expiry_acknowledged: true`; `max_calls`, or `unlimited_calls_acknowledged: true` (absent
-  reads as `false`). Neither answer is an `E_NEEDS_DECISION` finding. A number that bounds
-  nothing in practice asks the same question: an expiry more than 3,110,400 ledgers (mainnet's
-  `maxEntryTtl`, about 180 days) after the newest ledger in the evidence, or at `4294967295`,
-  needs the no-expiry acknowledgement, and `max_calls` of `4294967295` the unlimited one.
-  Otherwise both answers to one question (a cap and the unlimited acknowledgement, or an expiry
-  ledger and the no-expiry acknowledgement) are contradictory, an `E_INVALID_DECISION` finding.
-  The rationale states the lifetime in ledgers after that evidence ledger, and flags an
-  acknowledged one. A refusal lists every
-  finding in `details` under the first one's code. Before v1.0.0 a null `max_calls` alone produced
+  reads as `false`). Neither answer is an `E_NEEDS_DECISION` finding. A number asks the same
+  question when it means the same: an expiry at `4294967295`, the last ledger, never expires,
+  and a `max_calls` of `2147483647` (the largest signed 32-bit count) or more is a count
+  callers use to mean unlimited. An expiry 3,110,400 ledgers (mainnet's `maxEntryTtl`, about
+  180 days) or more after the oldest ledger in the evidence is a long lifetime: the grant still
+  ends at that ledger, and synthesis asks the user to accept it by its length, which
+  `no_expiry_acknowledged` answers. Evidence can come from the caller and its ledgers are claims;
+  counted from the oldest, a later claim cannot move the line past an older ledger the evidence
+  shows, and an earlier one only makes synthesis ask sooner. Otherwise both answers to one
+  question (a cap and the unlimited acknowledgement, or an expiry ledger and the no-expiry
+  acknowledgement) are contradictory, an `E_INVALID_DECISION` finding. The rationale states the
+  lifetime in ledgers and as a duration after that evidence ledger and every call cap, and marks each
+  acknowledged choice as high blast radius. A refusal lists every finding in `details` under
+  the first one's code. Before v1.0.0 a null `max_calls` alone produced
   an uncapped grant and a contradictory lifetime kept the ledger; those are the breaking changes
   in the [release notes](release-notes/v1.0.0.md).
 - **Compose-first.** Where an audited OZ prebuilt (`spending_limit`, thresholds) expresses

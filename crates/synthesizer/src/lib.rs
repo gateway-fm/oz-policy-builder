@@ -67,15 +67,15 @@ pub struct UserDecisions {
     /// Who may act under this grant (REQUIRED — not inferrable from the recording).
     pub delegate_signers: Vec<SignerSpec>,
     pub predicate: PredicateChoice,
-    /// Grant lifetime as a ledger sequence. `None` requires the explicit no-expiry ack, and so
-    /// does a ledger that ends nothing in practice: more than [`MAX_ENTRY_TTL_LEDGERS`] after
-    /// the newest evidence ledger, or `u32::MAX`.
+    /// Grant lifetime as a ledger sequence. `None` and `u32::MAX`, the last ledger, never expire
+    /// and require the explicit acknowledgement; so does a long lifetime, one that ends
+    /// [`LONG_LIFETIME_LEDGERS`] or more after the oldest evidence ledger.
     pub valid_until_ledger: Option<u32>,
-    /// Explicit, high-blast-radius acknowledgment that the grant never expires, or not in
-    /// practice.
+    /// Explicit, high-blast-radius acknowledgment that the grant never expires or, with a long
+    /// lifetime, that the user accepted that lifetime as its duration states it.
     pub no_expiry_acknowledged: bool,
     /// Per-installation call cap. `None` requires the explicit unlimited-calls ack, and so does
-    /// `u32::MAX`, which caps nothing in practice.
+    /// a cap of [`UNLIMITED_CALLS_FROM`] or more, a count callers use to mean unlimited.
     pub max_calls: Option<u32>,
     /// Explicit, high-blast-radius acknowledgment that the grant has no call cap. Absent reads
     /// as `false`, so a caller that drops it gets a question, never an uncapped grant.
@@ -197,18 +197,50 @@ pub enum SynthError {
 // synthesize(): the pure core
 // ---------------------------------------------------------------------------------------
 
-/// The furthest ahead of the current ledger any ledger entry's TTL can reach: the network's
-/// state-archival setting `maxEntryTtl`, 3,110,400 ledgers (about 180 days at five seconds a
-/// ledger), as mainnet's `ConfigSettingStateArchival` entry held it at ledger 65,821,272. A
-/// grant valid longer than this after its newest evidence ledger outlasts the longest life the
-/// network gives any entry, so synthesis treats it as no expiry and asks for that
-/// acknowledgement.
-pub const MAX_ENTRY_TTL_LEDGERS: u32 = 3_110_400;
+/// The lifetime from which synthesis asks the user to accept a grant's length: 3,110,400
+/// ledgers, about 180 days at five seconds a ledger. It is the network's state-archival setting
+/// `maxEntryTtl`, the longest a ledger entry stays live without being extended, as mainnet's
+/// `ConfigSettingStateArchival` entry held it at ledger 65,821,272. A grant that long still ends
+/// at its ledger: the account refuses a rule once its `valid_until` ledger has passed, and
+/// extends the rule's TTL each time it reads it. The line marks a grant long enough to be
+/// confirmed with the user rather than taken from a number.
+pub const LONG_LIFETIME_LEDGERS: u32 = 3_110_400;
 
-/// The newest ledger the evidence shows: each recording's own ledger and the ledgers its
-/// executables were observed at. A grant's lifetime is counted from it, the latest point the
-/// evidence places the present at.
-fn newest_evidence_ledger(bundles: &[RecordingBundle]) -> Option<u32> {
+/// The smallest `max_calls` synthesis reads as a request for unlimited calls: `i32::MAX`,
+/// 2,147,483,647, the other count callers commonly use to mean unlimited besides `u32::MAX`, and
+/// every count above it. A cap below it is the owner's decision however large, so none is
+/// invented.
+pub const UNLIMITED_CALLS_FROM: u32 = i32::MAX.unsigned_abs();
+
+/// `count` and `unit`, with the unit plural unless the count is one.
+fn counted(count: u64, unit: &str) -> String {
+    if count == 1 {
+        format!("1 {unit}")
+    } else {
+        format!("{count} {unit}s")
+    }
+}
+
+/// How long `ledgers` ledgers last at five seconds a ledger, rounded to the largest unit they
+/// fill: days, hours or minutes.
+fn duration(ledgers: u32) -> String {
+    let seconds = u64::from(ledgers) * 5;
+    if seconds >= 86_400 {
+        format!("about {}", counted((seconds + 43_200) / 86_400, "day"))
+    } else if seconds >= 3_600 {
+        format!("about {}", counted((seconds + 1_800) / 3_600, "hour"))
+    } else if seconds >= 30 {
+        format!("about {}", counted((seconds + 30) / 60, "minute"))
+    } else {
+        "under a minute".to_string()
+    }
+}
+
+/// The oldest ledger the evidence shows: each recording's own ledger and the ledgers its
+/// executables were observed at. A grant's lifetime is counted from it. A bundle's ledgers are
+/// claims, and counted from the oldest, a later claim cannot move the line past an older ledger
+/// the evidence shows; only an earlier one moves it, and then synthesis asks sooner.
+fn oldest_evidence_ledger(bundles: &[RecordingBundle]) -> Option<u32> {
     bundles
         .iter()
         .flat_map(|bundle| {
@@ -220,26 +252,27 @@ fn newest_evidence_ledger(bundles: &[RecordingBundle]) -> Option<u32> {
             )
         })
         .map(|ledger| ledger.0)
-        .max()
+        .min()
 }
 
-/// Whether a grant valid until `ledger` outlives every ledger entry, counted from the newest
-/// evidence ledger. `u32::MAX` always does: no ledger follows it. Without an evidence ledger
+/// Whether a grant valid until `ledger` is long: it ends [`LONG_LIFETIME_LEDGERS`] or more
+/// after the oldest evidence ledger, later than an entry written at that ledger could stay live
+/// without an extension (the host's `sequence + maxEntryTtl − 1`). Without an evidence ledger
 /// nothing is counted, and synthesis fails anyway for want of the account's observation.
-fn outlives_every_entry(ledger: u32, evidence_ledger: Option<u32>) -> bool {
-    ledger == u32::MAX
-        || evidence_ledger
-            .is_some_and(|evidence| ledger > evidence.saturating_add(MAX_ENTRY_TTL_LEDGERS))
+fn is_long(ledger: u32, evidence_ledger: Option<u32>) -> bool {
+    evidence_ledger
+        .is_some_and(|evidence| ledger > evidence.saturating_add(LONG_LIFETIME_LEDGERS - 1))
 }
 
-/// A lifetime as the rationale and the findings state it.
+/// A lifetime as the rationale and the findings state it: in ledgers and as a duration.
 fn lifetime_from(ledger: u32, evidence_ledger: Option<u32>) -> String {
     match evidence_ledger {
         Some(evidence) if ledger > evidence => format!(
-            "{} ledgers after the newest ledger in the evidence ({evidence})",
-            ledger - evidence
+            "expiring {}, {}, after the oldest ledger in the evidence ({evidence})",
+            counted(u64::from(ledger - evidence), "ledger"),
+            duration(ledger - evidence)
         ),
-        Some(evidence) => format!("not after the newest ledger in the evidence ({evidence})"),
+        Some(evidence) => format!("not after the oldest ledger in the evidence ({evidence})"),
         None => "counted from no ledger: the evidence names none".to_string(),
     }
 }
@@ -331,10 +364,10 @@ pub fn synthesize(
             ));
         }
     }
-    // A lifetime too long to expire in practice, and a cap too large to be reached, ask the
-    // questions no expiry and no cap ask: otherwise a finite number would answer them without
-    // the user ever being asked.
-    let evidence_ledger = newest_evidence_ledger(&input.bundles);
+    // The last ledger, a long lifetime and a cap callers use to mean unlimited ask the questions
+    // no expiry and no cap ask: otherwise a number would answer them without the user ever
+    // being asked.
+    let evidence_ledger = oldest_evidence_ledger(&input.bundles);
     match (
         decisions.valid_until_ledger,
         decisions.no_expiry_acknowledged,
@@ -344,22 +377,28 @@ pub fn synthesize(
              non-expiring grant (high blast radius)"
                 .to_string(),
         )),
-        (Some(ledger), false) if outlives_every_entry(ledger, evidence_ledger) => {
+        (Some(u32::MAX), false) => errors.push(SynthError::NeedsDecision(format!(
+            "grant lifetime: valid_until_ledger {} is the last ledger there is, so the grant \
+             never expires; provide an earlier ledger, or explicitly acknowledge a \
+             non-expiring grant (no_expiry_acknowledged, high blast radius)",
+            u32::MAX
+        ))),
+        (Some(ledger), false) if is_long(ledger, evidence_ledger) => {
             errors.push(SynthError::NeedsDecision(format!(
-                "grant lifetime: valid_until_ledger {ledger} is {}, longer than the network \
-                 keeps any ledger entry live ({MAX_ENTRY_TTL_LEDGERS} ledgers); provide an \
-                 earlier ledger, or explicitly acknowledge a grant that does not expire in \
-                 practice (no_expiry_acknowledged, high blast radius)",
-                lifetime_from(ledger, evidence_ledger)
+                "grant lifetime: valid_until_ledger {ledger}, {}, is a long lifetime: \
+                 {LONG_LIFETIME_LEDGERS} ledgers ({}) or more. Provide an earlier ledger, or \
+                 set no_expiry_acknowledged once the user explicitly accepts this lifetime \
+                 (high blast radius)",
+                lifetime_from(ledger, evidence_ledger),
+                duration(LONG_LIFETIME_LEDGERS)
             )))
         }
         // Two answers to one question: picking either would decide for the user.
-        (Some(ledger), true) if !outlives_every_entry(ledger, evidence_ledger) => {
-            errors.push(SynthError::InvalidDecision(format!(
+        (Some(ledger), true) if ledger != u32::MAX && !is_long(ledger, evidence_ledger) => errors
+            .push(SynthError::InvalidDecision(format!(
                 "grant lifetime: valid_until_ledger {ledger} contradicts \
                  no_expiry_acknowledged; choose one"
-            )))
-        }
+            ))),
         _ => {}
     }
     match (decisions.max_calls, decisions.unlimited_calls_acknowledged) {
@@ -368,13 +407,14 @@ pub fn synthesize(
              (unlimited_calls_acknowledged, high blast radius)"
                 .to_string(),
         )),
-        (Some(u32::MAX), false) => errors.push(SynthError::NeedsDecision(format!(
-            "call cap: max_calls {} is the largest count there is and caps nothing a grant \
-             reaches; provide a smaller cap, or explicitly acknowledge unlimited calls \
-             (unlimited_calls_acknowledged, high blast radius)",
-            u32::MAX
-        ))),
-        (Some(max_calls), true) if max_calls != u32::MAX => {
+        (Some(max_calls), false) if max_calls >= UNLIMITED_CALLS_FROM => {
+            errors.push(SynthError::NeedsDecision(format!(
+                "call cap: max_calls {max_calls} is {UNLIMITED_CALLS_FROM} or more, a count \
+                 callers use to mean unlimited; provide a smaller cap, or explicitly \
+                 acknowledge unlimited calls (unlimited_calls_acknowledged, high blast radius)"
+            )))
+        }
+        (Some(max_calls), true) if max_calls < UNLIMITED_CALLS_FROM => {
             errors.push(SynthError::InvalidDecision(format!(
                 "call cap: max_calls {max_calls} contradicts unlimited_calls_acknowledged; \
                  choose one"
@@ -526,11 +566,17 @@ pub fn synthesize(
         None => "grant lifetime: NO EXPIRY — the user explicitly acknowledged a grant that \
                  never expires (high blast radius)"
             .to_string(),
-        Some(ledger) if outlives_every_entry(ledger, evidence_ledger) => format!(
-            "grant lifetime: valid until ledger {ledger}, {}: NO EXPIRY IN PRACTICE — longer \
-             than the network keeps any ledger entry live ({MAX_ENTRY_TTL_LEDGERS} ledgers); \
-             the user explicitly acknowledged it (high blast radius)",
-            lifetime_from(ledger, evidence_ledger)
+        Some(u32::MAX) => format!(
+            "grant lifetime: NO EXPIRY — valid until ledger {}, the last ledger there is; the \
+             user explicitly acknowledged a grant that never expires (high blast radius)",
+            u32::MAX
+        ),
+        Some(ledger) if is_long(ledger, evidence_ledger) => format!(
+            "grant lifetime: valid until ledger {ledger}, {}: a long lifetime, \
+             {LONG_LIFETIME_LEDGERS} ledgers ({}) or more, that the user explicitly accepted \
+             (high blast radius)",
+            lifetime_from(ledger, evidence_ledger),
+            duration(LONG_LIFETIME_LEDGERS)
         ),
         Some(ledger) => format!(
             "grant lifetime: valid until ledger {ledger}, {}",
@@ -688,14 +734,18 @@ pub fn synthesize(
                          observed for {contract} in one representative recording"
                     )));
                 }
-                // Reached only with the unlimited acknowledgement (checked above).
-                if max_calls == u32::MAX {
-                    rationale.push(format!(
-                        "{contract}: NO CALL CAP IN PRACTICE — max_calls {max_calls} is the \
-                         largest count there is; the user explicitly acknowledged unlimited \
-                         calls (high blast radius)"
-                    ));
-                }
+                // A count callers use to mean unlimited is reached only with the unlimited
+                // acknowledgement (checked above).
+                rationale.push(if max_calls >= UNLIMITED_CALLS_FROM {
+                    format!(
+                        "{contract}: call cap: at most {max_calls} calls per installation, \
+                         {UNLIMITED_CALLS_FROM} or more, a count callers use to mean \
+                         unlimited; the user explicitly acknowledged unlimited calls (high \
+                         blast radius)"
+                    )
+                } else {
+                    format!("{contract}: call cap: at most {max_calls} calls per installation")
+                });
                 vec![StateSpec::CallCountPerInstallation { max_calls }]
             }
             None => {
@@ -2295,7 +2345,7 @@ mod tests {
     }
 
     /// The fixture's evidence: the transaction at 4,200,100, and the account observed a thousand
-    /// ledgers later, so the newest ledger is the observation's.
+    /// ledgers later. A lifetime is counted from the oldest, the transaction's.
     fn evidence_observed_at_4_201_100() -> SynthesisInput {
         let mut i = input();
         i.bundles[0]
@@ -2311,19 +2361,39 @@ mod tests {
             .any(|e| matches!(e, SynthError::NeedsDecision(m) if m.contains("lifetime")))
     }
 
-    /// Mainnet's `maxEntryTtl` is 3,110,400 ledgers: no ledger entry lives longer than that
-    /// without an extension. A grant valid longer than that after its newest evidence ledger
-    /// does not expire in practice, so it asks the question no expiry asks; up to it, it is an
-    /// ordinary expiry, which the no-expiry acknowledgement contradicts. Either way the
-    /// rationale states the lifetime.
+    /// The first ledger at which a lifetime counted from the fixture's oldest evidence ledger,
+    /// 4,200,100, is long: an entry written at that ledger lives at most until 4,200,100 +
+    /// 3,110,400 − 1 without an extension, the host's `sequence + maxEntryTtl − 1`.
+    const FIRST_LONG_LEDGER: u32 = 4_200_100 + 3_110_400;
+
+    /// A lifetime longer than a ledger entry lives unextended is asked about, and both the
+    /// question and the rationale state it by its duration: the grant still ends at its ledger,
+    /// so neither calls it no expiry. It is counted from the oldest evidence ledger, here the
+    /// transaction's, not from the account observation a thousand ledgers later. Short of the
+    /// line it is an ordinary expiry, which the acknowledgement contradicts.
     #[test]
-    fn a_lifetime_beyond_the_longest_entry_ttl_needs_the_no_expiry_ack() {
-        let horizon = 4_201_100 + 3_110_400;
-        for ledger in [horizon + 1, u32::MAX] {
+    fn a_long_lifetime_is_asked_about_and_stated_by_its_duration() {
+        for ledger in [FIRST_LONG_LEDGER, FIRST_LONG_LEDGER + 1] {
+            let length = ledger - 4_200_100;
+            let lifetime = format!(
+                "expiring {length} ledgers, about 180 days, after the oldest ledger in the \
+                 evidence (4200100)"
+            );
             let mut d = decisions();
             d.valid_until_ledger = Some(ledger);
             let errs = synthesize(&evidence_observed_at_4_201_100(), &d).unwrap_err();
-            assert!(needs_lifetime_decision(&errs), "{ledger}: {errs:?}");
+            let question = errs
+                .iter()
+                .find_map(|e| match e {
+                    SynthError::NeedsDecision(m) if m.contains("lifetime") => Some(m.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{ledger}: {errs:?}"));
+            assert!(question.contains(&lifetime), "{question}");
+            assert!(
+                !question.contains("in practice") && !question.contains("never expires"),
+                "a grant that ends is not asked about as one that does not: {question}"
+            );
             d.no_expiry_acknowledged = true;
             let out = synthesize(&evidence_observed_at_4_201_100(), &d)
                 .unwrap_or_else(|errs| panic!("{ledger}: {errs:?}"));
@@ -2331,21 +2401,17 @@ mod tests {
                 out.spec.rules[0].valid_until.as_ref().map(|v| v.ledger.0),
                 Some(ledger)
             );
-            let lifetime = format!(
-                "grant lifetime: valid until ledger {ledger}, {} ledgers after the newest ledger \
-                 in the evidence (4201100)",
-                ledger - 4_201_100
-            );
+            let stated = format!("grant lifetime: valid until ledger {ledger}, {lifetime}");
             assert!(
-                out.rationale.iter().any(|line| line.starts_with(&lifetime)
-                    && line.contains("NO EXPIRY IN PRACTICE")
-                    && line.contains("high blast radius")),
+                out.rationale.iter().any(|line| line.starts_with(&stated)
+                    && line.ends_with("(high blast radius)")
+                    && !line.contains("NO EXPIRY")),
                 "{:?}",
                 out.rationale
             );
             assert!(out.spec.validate().is_ok());
         }
-        for ledger in [horizon - 1, horizon] {
+        for ledger in [FIRST_LONG_LEDGER - 2, FIRST_LONG_LEDGER - 1] {
             let mut d = decisions();
             d.valid_until_ledger = Some(ledger);
             let out = synthesize(&evidence_observed_at_4_201_100(), &d)
@@ -2355,9 +2421,9 @@ mod tests {
                 Some(ledger)
             );
             let stated = format!(
-                "grant lifetime: valid until ledger {ledger}, {} ledgers after the newest ledger \
-                 in the evidence (4201100)",
-                ledger - 4_201_100
+                "grant lifetime: valid until ledger {ledger}, expiring {} ledgers, about 180 \
+                 days, after the oldest ledger in the evidence (4200100)",
+                ledger - 4_200_100
             );
             assert!(out.rationale.contains(&stated), "{:?}", out.rationale);
             d.no_expiry_acknowledged = true;
@@ -2368,6 +2434,69 @@ mod tests {
                     if m.contains("lifetime") && m.contains("contradicts"))),
                 "{ledger}: {errs:?}"
             );
+        }
+    }
+
+    /// Evidence can come from the caller, and a bundle may claim any ledger. Counted from the
+    /// newest, one claiming a late ledger would carry the line past any expiry before it; counted
+    /// from the oldest, a claim can only make synthesis ask sooner.
+    #[test]
+    fn a_late_evidence_ledger_does_not_carry_the_line_past_an_expiry() {
+        let mut i = input();
+        i.bundles[0]
+            .contract_executables
+            .get_mut(&account_strkey())
+            .unwrap()
+            .observed_ledger = LedgerSeq(4_290_000_000);
+        let mut d = decisions();
+        d.valid_until_ledger = Some(4_293_000_000);
+        assert!(needs_lifetime_decision(&synthesize(&i, &d).unwrap_err()));
+    }
+
+    /// The last ledger there is never passes, so an expiry at it is no expiry: asked about as one,
+    /// and stated as one.
+    #[test]
+    fn an_expiry_at_the_last_ledger_is_no_expiry() {
+        let mut d = decisions();
+        d.valid_until_ledger = Some(u32::MAX);
+        let errs = synthesize(&input(), &d).unwrap_err();
+        assert!(
+            errs.iter().any(|e| matches!(e, SynthError::NeedsDecision(m)
+                if m.contains("lifetime") && m.contains("never expires"))),
+            "{errs:?}"
+        );
+        d.no_expiry_acknowledged = true;
+        let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{errs:?}"));
+        assert!(
+            out.rationale.iter().any(|line| line.starts_with(
+                "grant lifetime: NO EXPIRY — valid until ledger 4294967295, the last ledger"
+            ) && line.ends_with("(high blast radius)")),
+            "{:?}",
+            out.rationale
+        );
+    }
+
+    /// A duration is stated in the largest unit it fills, rounded, at five seconds a ledger.
+    #[test]
+    fn a_duration_is_stated_in_the_largest_unit_it_fills() {
+        for (ledgers, stated) in [
+            (1, "under a minute"),
+            (5, "under a minute"),
+            (6, "about 1 minute"),
+            (18, "about 2 minutes"),
+            (713, "about 59 minutes"),
+            (714, "about 60 minutes"),
+            (719, "about 60 minutes"),
+            (720, "about 1 hour"),
+            (1_080, "about 2 hours"),
+            (17_279, "about 24 hours"),
+            (17_280, "about 1 day"),
+            (25_919, "about 1 day"),
+            (25_920, "about 2 days"),
+            (3_110_400, "about 180 days"),
+            (u32::MAX, "about 248551 days"),
+        ] {
+            assert_eq!(duration(ledgers), stated, "{ledgers}");
         }
     }
 
@@ -2385,30 +2514,34 @@ mod tests {
         let mut d = decisions();
         d.valid_until_ledger = Some(u32::MAX - 1);
         let out = synthesize(&i, &d).unwrap_or_else(|errs| panic!("{errs:?}"));
-        assert!(out
-            .rationale
-            .iter()
-            .any(|line| line.contains("9 ledgers after")));
+        assert!(
+            out.rationale
+                .iter()
+                .any(|line| line.contains("expiring 9 ledgers, about 1 minute, after")),
+            "{:?}",
+            out.rationale
+        );
         d.valid_until_ledger = Some(u32::MAX);
         assert!(needs_lifetime_decision(&synthesize(&i, &d).unwrap_err()));
     }
 
-    /// A lifetime is counted only forward: an expiry at or before the newest evidence ledger is
+    /// A lifetime is counted only forward: an expiry at or before the oldest evidence ledger is
     /// stated as such, not as a lifetime of zero or less.
     #[test]
     fn a_lifetime_ending_by_the_evidence_ledger_is_stated_as_not_after_it() {
         for (ledger, stated) in [
             (
                 4_200_099,
-                "not after the newest ledger in the evidence (4200100)",
+                "not after the oldest ledger in the evidence (4200100)",
             ),
             (
                 4_200_100,
-                "not after the newest ledger in the evidence (4200100)",
+                "not after the oldest ledger in the evidence (4200100)",
             ),
             (
                 4_200_101,
-                "1 ledgers after the newest ledger in the evidence (4200100)",
+                "expiring 1 ledger, under a minute, after the oldest ledger in the evidence \
+                 (4200100)",
             ),
         ] {
             let mut d = decisions();
@@ -2432,50 +2565,65 @@ mod tests {
             .any(|line| line.starts_with("grant lifetime: NO EXPIRY")));
     }
 
-    /// `u32::MAX` calls caps nothing a grant reaches, so it asks the question an uncapped grant
-    /// asks; one call fewer is an ordinary cap, which the unlimited acknowledgement contradicts.
+    /// A cap from `i32::MAX` up, the other count callers use to mean unlimited, asks the question
+    /// an uncapped grant asks, and the acknowledgement answers it; any smaller cap is the
+    /// owner's, which the acknowledgement contradicts. The rationale states every cap.
     #[test]
-    fn a_call_cap_of_u32_max_needs_the_unlimited_calls_ack() {
-        let mut d = decisions();
-        d.max_calls = Some(u32::MAX - 1);
-        let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{errs:?}"));
-        assert_eq!(
-            out.spec.rules[0].state,
-            vec![StateSpec::CallCountPerInstallation {
-                max_calls: u32::MAX - 1
-            }]
-        );
-        d.unlimited_calls_acknowledged = true;
-        assert!(synthesize(&input(), &d).unwrap_err().iter().any(|e| matches!(
-            e,
-            SynthError::InvalidDecision(m) if m.contains("call cap") && m.contains("contradicts")
-        )));
-
-        d.max_calls = Some(u32::MAX);
-        d.unlimited_calls_acknowledged = false;
-        assert!(synthesize(&input(), &d)
-            .unwrap_err()
-            .iter()
-            .any(|e| matches!(
-                e,
-                SynthError::NeedsDecision(m) if m.contains("call cap")
-            )));
-        d.unlimited_calls_acknowledged = true;
-        let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{errs:?}"));
-        assert_eq!(
-            out.spec.rules[0].state,
-            vec![StateSpec::CallCountPerInstallation {
-                max_calls: u32::MAX
-            }]
-        );
-        assert!(
-            out.rationale
-                .iter()
-                .any(|line| line.contains("NO CALL CAP IN PRACTICE")
-                    && line.contains("high blast radius")),
-            "{:?}",
-            out.rationale
-        );
+    fn a_call_cap_from_i32_max_up_needs_the_unlimited_calls_ack() {
+        let contract = format!("{}", stellar_strkey::Contract([2u8; 32]));
+        for cap in [12, 2_147_483_645, 2_147_483_646] {
+            let mut d = decisions();
+            d.max_calls = Some(cap);
+            let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{cap}: {errs:?}"));
+            assert_eq!(
+                out.spec.rules[0].state,
+                vec![StateSpec::CallCountPerInstallation { max_calls: cap }]
+            );
+            let stated = format!("{contract}: call cap: at most {cap} calls per installation");
+            assert!(out.rationale.contains(&stated), "{:?}", out.rationale);
+            d.unlimited_calls_acknowledged = true;
+            assert!(
+                synthesize(&input(), &d)
+                    .unwrap_err()
+                    .iter()
+                    .any(|e| matches!(
+                        e,
+                        SynthError::InvalidDecision(m)
+                            if m.contains("call cap") && m.contains("contradicts")
+                    )),
+                "{cap}"
+            );
+        }
+        for cap in [2_147_483_647, 2_147_483_648, u32::MAX - 1, u32::MAX] {
+            let mut d = decisions();
+            d.max_calls = Some(cap);
+            assert!(
+                synthesize(&input(), &d)
+                    .unwrap_err()
+                    .iter()
+                    .any(|e| matches!(
+                        e,
+                        SynthError::NeedsDecision(m) if m.contains("call cap")
+                            && m.contains(&format!("max_calls {cap}"))
+                    )),
+                "{cap}"
+            );
+            d.unlimited_calls_acknowledged = true;
+            let out = synthesize(&input(), &d).unwrap_or_else(|errs| panic!("{cap}: {errs:?}"));
+            assert_eq!(
+                out.spec.rules[0].state,
+                vec![StateSpec::CallCountPerInstallation { max_calls: cap }]
+            );
+            let stated = format!("{contract}: call cap: at most {cap} calls per installation, ");
+            assert!(
+                out.rationale.iter().any(|line| line.starts_with(&stated)
+                    && line.contains("unlimited")
+                    && line.ends_with("(high blast radius)")),
+                "{cap}: {:?}",
+                out.rationale
+            );
+        }
+        assert_eq!(UNLIMITED_CALLS_FROM, 2_147_483_647);
     }
 
     #[test]
@@ -2579,7 +2727,9 @@ mod tests {
             network_id: ozpb_domain::NetworkId::from_passphrase(ozpb_domain::TESTNET_PASSPHRASE),
             trust: ozpb_domain::TrustLevel::rpc_reported(),
             execution: Execution::ExecutedSuccess,
-            ledger: Some(ozpb_domain::LedgerSeq(1)),
+            // The ledger its executables were observed at: a lifetime is counted from the
+            // oldest evidence ledger, and the decisions' expiry is set against this one.
+            ledger: Some(ozpb_domain::LedgerSeq(4_200_100)),
             created_at_unix: Some(1),
             operation_index: 0,
             authorizations: vec![AuthorizationRecord {

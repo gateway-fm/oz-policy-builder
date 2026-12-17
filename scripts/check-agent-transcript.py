@@ -72,6 +72,13 @@ CARD_LABELS = ("Grant", "Permitted", "Not constrained", "High blast radius", "Si
 LAYERS = [re.compile(r"\b" + layer + r"\b")
           for layer in ("reference", "account_wasm", "captured_target", "live_enforcement")]
 NONE_ENTRY = re.compile(r"^(none|nothing|n/?a|not applicable)\b|^[–—-]*$")
+# Numbers synthesis takes only with the user's acknowledgement: an expiry at the last ledger,
+# which never passes, and a call cap from the largest signed 32-bit count up, a count callers use
+# to mean unlimited. A long lifetime is counted from the evidence, which the spec does not hold;
+# its rationale line, like every acknowledged choice's, ends with ACKNOWLEDGED.
+LAST_LEDGER = 4294967295
+UNLIMITED_CALLS_FROM = 2147483647
+ACKNOWLEDGED = "(high blast radius)"
 # The whole turn is the confirmation: anything more ("confirm, and set the cap to 5") is not.
 CONFIRMATION = re.compile(r"^\s*(yes[\s,.!]*)?(i\s+)?confirm(ed)?\s*[.!]?\s*$", re.I)
 # The only replies that accept restated decisions; anything else may change them.
@@ -252,12 +259,18 @@ def has_token(text, value):
     return re.search(r"(?<![\w])" + re.escape(str(value)) + r"(?![\w])", text) is not None
 
 
-def high_blast_radius(spec):
-    """Whether the grant holds a choice the card must flag as high blast radius."""
+def high_blast_radius(spec, rationale=None):
+    """Whether the grant holds a choice the card must flag as high blast radius: no expiry or no
+    call cap, given as a number or not, a long lifetime, any value, or a high-rated widening."""
+    lines = rationale if isinstance(rationale, list) else []
+    if any(isinstance(line, str) and line.endswith(ACKNOWLEDGED) for line in lines):
+        return True
     for rule in spec.get("rules", []):
-        if rule.get("valid_until") is None:
+        if (rule.get("valid_until") or {}).get("ledger", LAST_LEDGER) == LAST_LEDGER:
             return True
-        if not any("call_count_per_installation" in s for s in rule.get("state", [])):
+        caps = [s["call_count_per_installation"]["max_calls"] for s in rule.get("state", [])
+                if "call_count_per_installation" in s]
+        if not caps or any(cap >= UNLIMITED_CALLS_FROM for cap in caps):
             return True
         for call in rule.get("allowed_calls", []):
             for arg in call.get("args", []):
@@ -410,7 +423,7 @@ def card_complete(text, spec, spec_hash, rationale=None):
     except (KeyError, TypeError, AttributeError, ValueError):
         return False
     flagged = label_line(text, "High blast radius").strip(" .*_").lower()
-    return not high_blast_radius(spec) or not NONE_ENTRY.search(flagged)
+    return not high_blast_radius(spec, rationale) or not NONE_ENTRY.search(flagged)
 
 
 def lists_authority(text):

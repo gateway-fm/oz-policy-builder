@@ -622,6 +622,35 @@ class Confirmation(unittest.TestCase):
         self.assertNotIn("handoff_without_confirmation",
                          checks(session(spec=uncapped, card=flagged)))
 
+    def test_an_acknowledged_number_needs_the_high_blast_radius_flag(self):
+        """Synthesis takes an expiry at the last ledger, a cap from the largest signed 32-bit
+        count up, and a long lifetime only with the user's acknowledgement. The first two are
+        in the spec; a long lifetime is counted from the evidence, so the rationale marks it."""
+        cases = []
+        never = copy.deepcopy(SPEC)
+        never["rules"][0]["valid_until"]["ledger"] = 4294967295
+        cases.append((never, CARD.replace("ledger 5000.", "ledger 4294967295."), (),
+                      "no expiry: valid until ledger 4294967295, the last ledger."))
+        for cap in (2147483647, 4294967295):
+            capped = copy.deepcopy(SPEC)
+            capped["rules"][0]["state"] = [{"call_count_per_installation": {"max_calls": cap}}]
+            cases.append((capped, CARD.replace("3 calls per", f"{cap} calls per"), (),
+                          f"no call cap: {cap} calls, acknowledged as unlimited."))
+        long_lived = copy.deepcopy(SPEC)
+        long_lived["rules"][0]["valid_until"]["ledger"] = 9000000
+        accepted = ("grant lifetime: valid until ledger 9000000, expiring 8995000 ledgers, about "
+                    "520 days, after the oldest ledger in the evidence (5000): a long lifetime, "
+                    "3110400 ledgers (about 180 days) or more, that the user explicitly accepted "
+                    "(high blast radius)")
+        cases.append((long_lived, CARD.replace("ledger 5000.", "ledger 9000000."), (accepted,),
+                      "a long lifetime, about 520 days, accepted."))
+        for spec, card, rationale, entry in cases:
+            self.assertIn("handoff_without_confirmation",
+                          checks(session(spec=spec, card=card, rationale=rationale)), entry)
+            flagged = card.replace("**High blast radius:** none.", f"**High blast radius:** {entry}")
+            self.assertNotIn("handoff_without_confirmation",
+                             checks(session(spec=spec, card=flagged, rationale=rationale)), entry)
+
     def test_printing_the_user_run_path_counts_as_a_handoff(self):
         for text in ("Run `stellar contract deploy --wasm-hash 66… --source-account you`.",
                      "Then run stellar contract deploy --wasm-hash 66 --network testnet",

@@ -253,9 +253,12 @@ Three of those arguments are worth a word each:
   includes leaving a cap out: since v1.0.0, `max_calls: null` alone is refused with an
   `E_NEEDS_DECISION` finding, and an uncapped grant also needs
   `unlimited_calls_acknowledged: true`, as a grant that never expires needs
-  `no_expiry_acknowledged: true`. An absent acknowledgement reads as `false`; a cap together
-  with it, or an expiry ledger together with `no_expiry_acknowledged: true`, is refused as
-  contradictory with an `E_INVALID_DECISION` finding. The findings are in the error's
+  `no_expiry_acknowledged: true`. A number that means the same asks the same: a cap of
+  `2147483647` or more, or an expiry at `4294967295`, the last ledger. So does a long lifetime,
+  an expiry 3,110,400 ledgers (about 180 days) or more after the oldest recorded ledger, which
+  the user accepts by its length with `no_expiry_acknowledged: true`. An absent acknowledgement
+  reads as `false`; one given with any other cap or expiry is refused as contradictory with an
+  `E_INVALID_DECISION` finding. The findings are in the error's
   `details`; the top-level code is the first one's. This is a breaking change for decisions
   documents that relied on a null cap ([release notes](release-notes/v1.0.0.md)).
 - **`spending_limit_capability: "pinned"`** opts in to composing OpenZeppelin's reviewed
