@@ -187,7 +187,7 @@ which saves a confusing failure.
 | Tool | Needs |
 |---|---|
 | `evaluate_spec` | nothing — pure and offline. The one to try first |
-| `import_recording` | nothing, but anything arriving this way is labelled `self_supplied`: a `trust` field in caller JSON is a claim, not a receipt |
+| `import_recording` | nothing, but synthesis refuses what it imports, since an import carries no observed account code. What arrives this way is labelled `self_supplied` (`incomplete` without a transaction result): a `trust` field in caller JSON is a claim, not a receipt |
 | `record_transaction` | a transaction hash still inside RPC retention — a few days. It reads through the server's configured source (the only one, or `rpc_source`), or through `rpc_url` with its `network_passphrase` |
 | `record_simulation` | the same source, but no signature and no custody: record mode asks what an *unsigned* envelope would require. This is the path the demo script uses |
 | `preflight_transaction` | the network and an exact envelope carrying its intended authorization entries; enforcement mode returns the endpoint-reported simulation outcome and ledger, names each declared footprint list that is not exactly the simulated one and each disk-read or write limit below the use, and lists declared instructions or fee below the endpoint's padded estimate as advice that never changes the outcome. It does not prove that a particular installed policy was selected, and writes are discarded. Discarded writes do not make it harmless: signed authorization entries are live authorizations that anyone who sees the envelope — the RPC endpoint, this transcript — can submit until their `signatureExpirationLedger`, and simulation does not consume their nonce. Use testnet or a short expiration, a trusted endpoint, and the stdio server; a hosted server refuses signed envelopes |
@@ -253,9 +253,12 @@ Three of those arguments are worth a word each:
   includes leaving a cap out: since v1.0.0, `max_calls: null` alone is refused with an
   `E_NEEDS_DECISION` finding, and an uncapped grant also needs
   `unlimited_calls_acknowledged: true`, as a grant that never expires needs
-  `no_expiry_acknowledged: true`. An absent acknowledgement reads as `false`; a cap together
-  with it, or an expiry ledger together with `no_expiry_acknowledged: true`, is refused as
-  contradictory with an `E_INVALID_DECISION` finding. The findings are in the error's
+  `no_expiry_acknowledged: true`. A number that means the same asks the same: a cap of
+  `2147483647` or more, or an expiry at `4294967295`, the last ledger. So does a long lifetime,
+  an expiry 3,110,400 ledgers (about 180 days) or more after the oldest recorded ledger, which
+  the user accepts by its length with `no_expiry_acknowledged: true`. An absent acknowledgement
+  reads as `false`; one given with any other cap or expiry is refused as contradictory with an
+  `E_INVALID_DECISION` finding. The findings are in the error's
   `details`; the top-level code is the first one's. This is a breaking change for decisions
   documents that relied on a null cap ([release notes](release-notes/v1.0.0.md)).
 - **`spending_limit_capability: "pinned"`** opts in to composing OpenZeppelin's reviewed

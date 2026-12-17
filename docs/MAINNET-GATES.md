@@ -46,7 +46,7 @@ deviation is recorded in [TRANCHE-3-VERIFICATION.md](TRANCHE-3-VERIFICATION.md),
 
 | Gate | Requirement (abridged from architecture §10) | Status | Evidence | Deviation, or what would close it |
 | --- | --- | --- | --- | --- |
-| G1 | No policy-bearing grant authorizes without its declared signer predicate; strict signer sets for named identities; a dynamic predicate only explicitly labeled | **closed** | [G1](#g1-signer-predicate) | Rests on G2's install-time check, an `rpc_reported` observation, refusing a weak management rule that could strip the policy |
+| G1 | No policy-bearing grant authorizes without its declared signer predicate; strict signer sets for named identities; a dynamic predicate only explicitly labeled | **narrowed** | [G1](#g1-signer-predicate) | Narrowed: the host runs generated policies with the any-of predicate only; the registry's template also declares all-of, threshold and current-rule-signer, which are tested in the reference evaluator and code generation, not on the host. Rests on G2's install-time check, an `rpc_reported` observation, refusing a weak management rule that could strip the policy |
 | G2 | The authority-surface check passes at install and preflight over both surfaces, archive-safe, transitive, snapshot-coherent and bounded, over the exact binding set; identities matched by the wallet; one-ledger observation; post-install changes and restorations alert; adversarial suites pass | **open** | [G2](#g2-authority-surface) | Open: restorations are not observed. Post-install changes alert through `ozpb check-installed-grant`'s exit status when the operator schedules it, but each run sees one ledger, not what happened between runs, and the watch ends when the installation's registry snapshot expires. Also: the observation is `rpc_reported`, not an authenticated ledger snapshot; the through-account suites cover the pinned account and the pure check, not the live check end to end |
 | G3 | Synthesis is exact by default and never infers numeric direction from XDR type alone | **closed** | [G3](#g3-exact-synthesis) | — |
 | G4 | Accepted calls keep complete tuple correlations, each mapped to its recorded invocation | **closed** | [G4](#g4-tuple-correlation) | — |
@@ -113,6 +113,11 @@ The same pinned-account test shows a weak account-management rule removing the g
 which leaves an unlimited rule on the target. The predicate holds against that only because the
 authority check ([G2](#g2-authority-surface)) refuses such a rule the agent can use alone and
 lists one held by anyone else.
+
+Narrowed: every generated policy the host tests run uses the any-of predicate. The registry's
+template also declares the all-of, threshold and current-rule-signer predicates; those are tested
+in the reference evaluator and code generation, not on the host. Host tests for generated
+policies with each of them would close the gate.
 
 ```gate-evidence G1
 ci  contracts/differential/tests/differential.rs  zero_signers_denies_in_both
@@ -536,7 +541,7 @@ ci  crates/registry/tests/mainnet_draft.rs  the_draft_claims_no_audit_and_marks_
 ci  wallet/tests/install-actions.test.mjs  revoke removes the installed rule only with the event, an absent readback and a separate cleanup report
 ci  wallet/tests/earlier-revoke-actions.test.mjs  a rule an earlier session installed is listed, removed with the passkey and verified
 ci  wallet/tests/registry-monitor.test.mjs  each exit status is read with its meaning, as the governance guide tabulates it
-ci  wallet/tests/registry-monitor.test.mjs  the installed-grant monitor reports the registry alongside the grant
+ci  wallet/tests/monitor.test.mjs  the registry part watches the account and verifier Wasm and the installed policy's template family, apart from the grant
 ```
 
 ## G11. Reconfiguration

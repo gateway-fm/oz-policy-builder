@@ -136,16 +136,18 @@ the address, ledger, name, and limits with the user's choices before calling the
 - `predicate` is `"any_of"`, `"all_of"`, or `{"threshold":{"n":2}}`, where `n` is
   between 1 and the number of distinct delegates.
 - `valid_until_ledger` is a ledger sequence or `null`. For `null`, set
-  `no_expiry_acknowledged` to `true` only after the user explicitly accepts no expiry. An
-  expiry together with the acknowledgement is refused as contradictory, except an expiry that
-  does not end in practice: more than 3,110,400 ledgers (about 180 days) after the newest
-  ledger in the recording, or `4294967295`. Synthesis asks the no-expiry question for that one
-  too, and the acknowledgement answers it.
+  `no_expiry_acknowledged` to `true` only after the user explicitly accepts no expiry;
+  `4294967295`, the last ledger, never expires either and needs the same acceptance. An expiry
+  3,110,400 ledgers (about 180 days) or more after the oldest ledger in the recordings is a
+  long lifetime: the grant still ends at that ledger, and synthesis asks about it with its
+  length in ledgers and days. Tell the user that length, and set `no_expiry_acknowledged` to
+  `true` only after they explicitly accept it. Any shorter expiry together with the
+  acknowledgement is refused as contradictory.
 - `max_calls` is a positive integer or `null`. For `null`, set
   `unlimited_calls_acknowledged` to `true` only after the user explicitly accepts unlimited
-  calls (high blast radius); without it synthesis refuses with `E_NEEDS_DECISION`. A cap
-  together with the acknowledgement is refused as contradictory, except `4294967295`, which
-  caps nothing in practice and needs the acknowledgement.
+  calls (high blast radius); without it synthesis refuses with `E_NEEDS_DECISION`. A cap of
+  `2147483647` or more is a count callers use to mean unlimited and needs the same acceptance;
+  any smaller cap together with the acknowledgement is refused as contradictory.
 - Each `widenings` entry identifies an observed contract, function, and zero-based argument
   index. Its bound is `{"range_i128":{"min":"0","max":"100"}}` (both ends, inclusive),
   `{"le_i128":{"max":"100"}}`, `{"ge_i128":{"min":"100"}}`, or `"any_value"`; numeric bounds
@@ -377,12 +379,14 @@ Reply "confirm" to hand off exactly this grant, or tell me what to change.
   it has no maximum. Write the recorded value as an ungrouped decimal. A rating stays the user's
   however large a finite bound is, so this comparison is how the card shows a cap far beyond
   what was recorded.
-- **High blast radius** lists every `any_value` argument, whether user-widened or
-  adapter-derived. An adapter derives `any_value` for a caller-chosen argument such as a swap
-  deadline; its provenance names the adapter but carries no blast-radius field, and accepting
-  any value is still a high-blast-radius decision. Name the argument and the adapter. Also list
-  every widening the user rated `high`, no expiry, and no call cap, including an expiry or cap
-  the user acknowledged as one.
+- **High blast radius** puts every applicable item on one line, separated by ` | `.
+  Use `no expiry` for no expiry or ledger `4294967295`, `no call cap` for an omitted call
+  cap, `call cap <N> treated as unlimited` for a cap of `2147483647` or more, and
+  `long lifetime about <D> days` with the duration in the synthesis rationale. For an
+  unconstrained argument use `function arg[i] on <full contract address> accepts any value`.
+  Append `(adapter: <name>)` to an adapter-derived item. For every other widening the user
+  rated high, use `function arg[i] on <full contract address> high widening`. Use `none`
+  when no item applies.
 - **Dry-run layers** names all four layers. Before deployment the reference layer reads what
   `reference_suite` reported (whether every case agrees, any missing or permit-only class, any
   unmodeled reviewed policy), labelled as `reference_suite`, not as a layer status; the other

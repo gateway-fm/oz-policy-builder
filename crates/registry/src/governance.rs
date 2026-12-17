@@ -39,7 +39,6 @@ pub(crate) const HASH_KINDS: [&str; 4] = ["policy", "account", "verifier", "targ
 /// malformed change set or signature file here, a malformed snapshot in [`RegistryError::Parse`])
 /// is a message label only — on the wire a registry parse fault is `E_REGISTRY_SIGNATURE`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
 pub enum GovernanceError {
     #[error("{0}")]
     Registry(#[from] RegistryError),
