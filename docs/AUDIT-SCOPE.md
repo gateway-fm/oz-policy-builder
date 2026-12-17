@@ -518,6 +518,9 @@ shipped grant shape, each with its deviations, are in the
   Friendbot URL from the RPC endpoint; three workflows let `actions/checkout` persist the job
   token), 34 not exploitable (limit 13), 1 false positive. Every high and medium item is among
   the not exploitable ones, each with its reason ([SAST-TRIAGE.md](SAST-TRIAGE.md)).
+- **Scout scan of the contracts**, 17 December 2026: 10 critical and 1 medium, all false
+  positives, and 9 enhancements, none taken. The eight on the generated policies' call counter
+  are false because a guard rejects a full counter first ([SCOUT-SCAN.md](SCOUT-SCAN.md)).
 
 ## Building and running the gates
 
@@ -571,8 +574,11 @@ leaked-secret items are triaged in
 [v1.0.0 notes](release-notes/v1.0.0.md#security) record. CI installs the npm packages with
 `--no-audit`, and no workflow runs `npm audit` or fails on an npm advisory; no workflow scans the
 published container images. A known vulnerability in an npm dependency or in an image's base
-layers is seen only if Aikido reports it. No Soroban-specific static analyzer checks the generated
-contracts: Scout cannot build their SDK ([ECOSYSTEM-CONFORMANCE.md](ECOSYSTEM-CONFORMANCE.md) §7).
+layers is seen only if Aikido reports it. No Soroban-specific static analyzer runs in the gates.
+Scout 0.3.19 was run once, by hand, over the six contract crates in `contracts/` (all but the
+differential tests), the four reference generated policies among them, and none of its critical
+or medium findings is real ([SCOUT-SCAN.md](SCOUT-SCAN.md)); a policy generated from another spec
+has not been scanned.
 
 Disposable build workers have their own acceptance run on the chosen Linux host
 ([ISOLATED-BUILDS.md](ISOLATED-BUILDS.md#acceptance-on-the-chosen-host)). The scheduled and

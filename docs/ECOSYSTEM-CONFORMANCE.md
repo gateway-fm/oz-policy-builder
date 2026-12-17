@@ -41,7 +41,7 @@ category exists and a later reading may need it.
 | 4 | Value system and numeric types | ✅ | No type without a faithful `ScVal` form, and the ban is enforced by lint rather than declared. |
 | 5 | Authorization model | ✅ / 🗓 | No authorization primitive of our own, and OpenZeppelin's `spending_limit` is used by hash. External-verifier signers are refused outright rather than half-supported. |
 | 6 | Errors and observability | ✅ | Stable machine-readable error codes throughout; a successful `enforce`, `install` and `uninstall` each publish an event, and a denial cannot. |
-| 7 | External security tooling | ℹ️ | Scout and the Veridise checklist are customary, not required. Scout was run and cannot analyse the generated contracts, so no static analyzer checks them; the external audit is the control for that class. |
+| 7 | External security tooling | ℹ️ | Scout and the Veridise checklist are customary, not required. Scout 0.3.19 analysed the contracts once, by hand, and none of its critical or medium findings is real; no analyzer checks them in CI, and the external audit is the control for that class. |
 | 8 | Upgradeability and immutability | ✅ | No setters, no upgrade entry point. For an artifact whose value is "the reader sees exactly what executes", immutability is the requirement. |
 | 9 | Evidence provenance and RPC binding | ✅ | Requested and returned transaction identity is bound and re-derived under the verified network passphrase. It remains RPC evidence, not a ledger-inclusion proof. |
 | 10 | Capability registry governance | ✅ / 🗓 | The mechanism conforms; the committed root is a deterministic development key, suitable for reproducible examples and not for production governance. |
@@ -716,10 +716,12 @@ state, which is what the earlier "no on-chain trace" verdict was about.
 
 **What the ecosystem has.**
 - **Scout** (CoinFabrik) — a static analyzer specifically for Stellar contracts, with a catalog
-  of known vulnerability classes. The analyzer is `CoinFabrik/scout-soroban`, installed as the
-  cargo subcommand `cargo-scout-audit`; `CoinFabrik/scout-soroban-examples` is the companion
-  repository of reviewed examples, not the tool. (`CoinFabrik/scout` is the ink! analyzer and
-  does not apply here.)
+  of known vulnerability classes. The analyzer is the cargo subcommand `cargo-scout-audit`,
+  developed in `CoinFabrik/scout-audit`, which carries its Soroban, ink! and Substrate detectors
+  and publishes the `coinfabrik/scout` container image. Its earlier Soroban repository,
+  `CoinFabrik/scout-soroban`, has not changed since November 2024;
+  `CoinFabrik/scout-soroban-examples` is the companion repository of reviewed examples, not the
+  tool.
 - **The Soroban security checklist** from Veridise.
 - **The Soroban Security Audit Bank** — an SDF programme funding audits: SDF has conducted over
   40 audits, deploying over $3 million. Its
@@ -729,18 +731,19 @@ state, which is what the earlier "no on-chain trace" verdict was about.
 
 **What we have.** Differential testing (an independent reference evaluator against the real
 compiled contract), mutation testing of the core, property tests, reproducibility gates. That is
-strong scaffolding — but all of it is about **our Rust code**. Not one Soroban-specific analyzer
-runs on the **generated contracts**.
+strong scaffolding — but all of it is about **our Rust code**. No Soroban-specific analyzer runs
+on the **generated contracts** in CI; Scout has been run on them once, by hand (below).
 
 **Verdict.** A qualification about the frame: Scout and the Veridise checklist are **not protocol
 requirements** and not "conformance" in the sense discussed in the other sections. They are
 third-party tools that the ecosystem customarily applies. Our gap is not that we breach a norm,
-but that we check the generator thoroughly and do not check what it generates.
+but that we check the generator thoroughly while no analyzer checks what it generates on each
+change: Scout has checked the reference policies once, by hand.
 
 **Scout, measured.** The plan here was to run Scout over the reference generated policies and
 make a gate of it only once three things held: a pinned version, evidence that the analyzer
 applies to our input at all, and a false-positive policy. It was run during Tranche 1, with
-`cargo-scout-audit` 0.3.16, and the first two do not hold:
+`cargo-scout-audit` 0.3.16, and then the first two did not hold:
 
 - **It does not build our SDK.** Scout's detectors are compiled against one fixed nightly
   (`cargo scout-audit --toolchain` prints `nightly-2025-08-07`). Every `soroban-sdk-macros`
@@ -758,23 +761,40 @@ applies to our input at all, and a false-positive policy. It was run during Tran
 
 The detector toolchain, the default target, the git-branch source and the SDK's use of
 `floor_char_boundary` were rechecked on 19 November 2026 against the same installed version; the
-exit status on an empty analysis was not re-run. **Consequence:** no static analyzer currently
-checks the generated contracts. They are checked by the differential suite against the
-independent evaluator (§11), by execution through the pinned account Wasm, and by review of the
-templates that produce them. The class of defect a Soroban-specific analyzer would find is left to
-the external audit, scoped in [`docs/AUDIT-SCOPE.md`](AUDIT-SCOPE.md). A Scout release that builds
-current SDKs and fails when it analyses nothing would be worth measuring again.
+exit status on an empty analysis was not re-run.
+
+**Scout 0.3.19, measured again.** CoinFabrik's container image for 0.3.19, pinned by digest,
+reads its detector sources from the image rather than from a git branch and builds them with
+`nightly-2025-09-18`, which compiles the SDK 28 contracts. On 17 December 2026 it analysed six
+contract crates: the four reference generated policies, the live helper and the test-only target.
+Each finding names a line in its crate, so it read them. None of its 10 critical and one medium
+findings is real. [SCOUT-SCAN.md](SCOUT-SCAN.md) has each finding, its disposition and the command.
+
+Against the three conditions: the analyzer now applies to our input. The version is pinned
+further than before, since the image digest fixes the analyzer and its detector sources, though
+the lint driver's dependencies are still resolved when it runs. There is no false-positive policy
+beyond that one triage.
+
+**Consequence:** Scout is not a gate. Besides the missing false-positive policy, the run was by
+hand, a policy generated from another spec has not been scanned, and whether an analysis of
+nothing still exits 0 was not measured. Between
+scans the generated contracts are checked by the differential suite against the independent
+evaluator (§11), by execution through the pinned account Wasm, and by review of the templates
+that produce them. The class of defect a Soroban-specific analyzer would find is left to the
+external audit, scoped in [`docs/AUDIT-SCOPE.md`](AUDIT-SCOPE.md).
 
 **Action.**
-1. ~~Run Scout over the reference generated policies and decide on a gate.~~ **Done, and it does
-   not apply** — see the measurement above.
+1. ~~Run Scout over the reference generated policies and decide on a gate.~~ **Done.** 0.3.16
+   could not build the SDK; 0.3.19 analysed the contracts, and none of its critical or medium
+   findings is real ([SCOUT-SCAN.md](SCOUT-SCAN.md)). It is not a gate, for the reasons above.
 2. Work through the Veridise checklist against the generated template and record the result line
    by line.
 3. **Apply to the Soroban Security Audit Bank.** An external audit is the control this section
    cannot substitute for, and the programme is a funded route to obtaining one.
    [`docs/AUDIT-SCOPE.md`](AUDIT-SCOPE.md) is the scope prepared for it, with the STRIDE threat
    model; [`docs/SAST-TRIAGE.md`](SAST-TRIAGE.md) holds the Aikido results and what was done
-   with each.
+   with each; [`docs/SCOUT-SCAN.md`](SCOUT-SCAN.md) is the self-service tooling scan the
+   programme's rules ask for, with its remediation plan.
 
 ---
 
@@ -1251,7 +1271,7 @@ successive extensions; refusing it would cut off the long-lived grant the tool e
 - [Contract Explorer — Stellar Docs](https://developers.stellar.org/docs/tools/lab/smart-contracts/contract-explorer)
 - [OpenZeppelin stellar-contracts / accounts](https://github.com/OpenZeppelin/stellar-contracts/tree/main/packages/accounts)
 - [smart-account-kit](https://github.com/kalepail/smart-account-kit) · [passkey-kit](https://github.com/kalepail/passkey-kit)
-- [Scout for Soroban — CoinFabrik (the analyzer, `cargo-scout-audit`)](https://github.com/CoinFabrik/scout-soroban) · [reviewed examples](https://github.com/CoinFabrik/scout-soroban-examples)
+- [Scout — CoinFabrik (the analyzer, `cargo-scout-audit`, and the `coinfabrik/scout` image)](https://github.com/CoinFabrik/scout-audit) · [earlier Soroban repository](https://github.com/CoinFabrik/scout-soroban) · [reviewed examples](https://github.com/CoinFabrik/scout-soroban-examples)
 - [Soroban security checklist — Veridise](https://veridise.com/blog/audit-insights/building-on-stellar-soroban-grab-this-security-checklist-to-avoid-vulnerabilities/)
 - [Soroban Security Audit Bank — Stellar](https://stellar.org/blog/developers/soroban-security-audit-bank-raising-the-standard-for-smart-contract-security)
 - [serde_json_canonicalizer (JCS, for comparison)](https://docs.rs/serde_json_canonicalizer/latest/serde_json_canonicalizer/) · [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785.html)

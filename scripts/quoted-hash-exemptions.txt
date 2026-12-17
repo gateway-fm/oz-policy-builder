@@ -101,6 +101,10 @@ b8ea10a2d41a242db8450e18e432cd76cf477bd7061a79ca94a348e8cca6580b|wasm-hash|golde
 256d9825d36d83cd959c43a67b5980b250e80866274b81b038a790f44fd25141|wasm-hash|golden policy of template family policy-templates/scope@2 under the pinned rustc 1.91.1 and CLI 27.0.0 on aarch64-apple-darwin, measured when the error codes moved to 3900-3910; quoted abbreviated by docs/ECOSYSTEM-CONFORMANCE.md §2 and scripts/recorded-build-inputs.sh, recorded here at full length
 c41dfd6f58874f839b172ba9c8b83d532d3ce8cd84fc1cd1669d6e2576032118|wasm-hash|the Soroswap policy of template family policy-templates/scope@2 under the same rustc 1.91.1 and CLI 27.0.0, measured in the same sweep as the golden; quoted abbreviated by docs/ECOSYSTEM-CONFORMANCE.md §2, recorded here at full length
 
+# The Scout scan in docs/SCOUT-SCAN.md. The digest names CoinFabrik's published image, which
+# carries the analyzer and its detector sources; nothing in this tree builds it.
+cd0cf6ae9687a340b8a511449c6594a7618475a94addacfb42ed233dd566647a|upstream-release|coinfabrik/scout 0.3.19 image digest the scan ran from
+
 # The Soroswap router review in docs/TARGET-ADAPTERS.md. The image digest names the rust:1.83.0
 # environment of the rebuild, and the rebuilt Wasm hash is what that environment produced, which
 # is not the deployed router's. (The deployed hash itself is the committed registry example's key.)
